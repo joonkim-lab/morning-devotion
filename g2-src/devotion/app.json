@@ -1,0 +1,17 @@
+{
+  "package_id": "com.joonkimlab.devotion",
+  "edition": "202601",
+  "name": "개인묵상",
+  "version": "0.1.0",
+  "min_app_version": "2.0.0",
+  "min_sdk_version": "0.0.10",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "매일 만들어지는 개인 묵상 글을 불러옵니다.",
+      "whitelist": ["https://joonkim-lab.github.io", "https://raw.githubusercontent.com"]
+    }
+  ],
+  "supported_languages": ["ko"]
+}

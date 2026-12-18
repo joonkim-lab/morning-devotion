@@ -1,0 +1,113 @@
+# G2 안경 앱 인수인계서
+
+마지막 정리: 2026-12-19 · 대상: 준킴쌤의 Even G2 안경용 앱 개발을 이어받는 Claude
+
+## 1. 한눈에
+
+| 항목 | 내용 |
+|---|---|
+| 기기 | Even Realities G2 (2026-12 구입). 반지(R1)는 아직 없음 — 구입 검토 중(₩459,000, 사이즈 키트 먼저) |
+| 저장소 | `joonkim-lab/morning-devotion` (공개, GitHub Pages). main에 push하면 1~2분 뒤 바로 반영 |
+| 권한 | Claude GitHub 앱에 이 저장소가 추가돼 있어 채팅에서 직접 push 가능 |
+| 소스 | `g2-src/devotion`, `g2-src/memo` (Vite + TypeScript + `@evenrealities/even_hub_sdk`) |
+| 배포물 | `g2/` (개인묵상), `g2memo/` (메모) — 빌드한 `dist` 내용을 그대로 복사한 것 |
+
+## 2. 만든 앱
+
+### 개인묵상 (가동 중)
+- 주소: https://joonkim-lab.github.io/morning-devotion/g2/
+- 맥미니가 매일 만드는 `exegete/YYYY-MM-DD.json`을 읽어 보여 줌. 맥미니 쪽은 손대지 않음
+- 순서: 제목 → 읽기(본문 전체) → 오늘의 단어 → 서론 → 본론 1·2 → 결론 → 질문 → 기도 → 끝
+- 쓰는 필드: `passage.verses[].num/text`, `passage.ref_ko`, `candidates[0].translit/latin/gloss_ko/total`, `meditation.title/word_intro/intro/body[].heading/text/conclusion/question/prayer`
+- 오늘 파일이 없으면 어제 것을 보여 줌 (한국 시간 기준)
+- **자동 넘김**: 쪽 글자 수 ÷ 속도 + 2초(최소 4초). 속도는 느리게 4.5 · 보통 6.5 · 빠르게 9 (글자/초), 폰 화면에서 고르고 기억됨
+- 누르면 멈춤, 다시 누르면 다음 쪽부터 이어짐. 위아래로 밀면 앞뒤 쪽. 두 번 누르면 닫힘
+- 질문·기도·끝 쪽에서는 저절로 멈춤
+- 같은 날 다시 열면 읽던 쪽부터
+
+### 메모 (설치 대기 중)
+- 주소: https://joonkim-lab.github.io/morning-devotion/g2memo/ (열쇠가 붙은 QR로 열어야 함)
+- 아이폰 메모 앱의 **「Even G2」 폴더**만 안경에 보여 줌
+- 흐름: 아이폰 메모 → iCloud → 맥미니 메모 앱 → `tools/g2memo/sync.py`(5분마다) → AES-GCM으로 암호화 → `g2memo/notes.enc.json` push → 안경 앱이 열쇠로 풀어 표시
+- 열쇠: 맥미니 `~/.g2memo/key`. QR 주소 끝 `#k=...`로 안경 앱에 전달, 기기에 저장됨. **QR이 곧 열쇠**
+- 맥미니 자동 실행: launchd `com.joonkim.g2memo`, 기록 `~/.g2memo/sync.log`
+- 잠금 건 메모는 건너뜀. 내용이 안 바뀌면 push하지 않음
+- 안경: 첫 화면은 제목 목록, 누르면 다음 메모, 위아래로 밀면 한 쪽씩
+
+## 3. 남은 일
+
+1. **메모 앱 설치** — 준킴쌤이 맥미니 화면 앞에서 실행해야 함(메모 앱 허락 창 때문에 `ssh`로는 안 됨)
+   ```
+   : 【맥미니】
+   cd ~/work/morning-devotion && git pull -q && bash tools/g2memo/setup.sh
+   ```
+   끝나면 맥북 `~/옮김/G2 메모 QR.png`가 생김. 아직 실제 메모 앱으로는 시험하지 못함(시험 자료로만 확인)
+2. **비공개 빌드** — 지금은 QR 미리보기 방식이라 열 때마다 QR을 찍어야 할 수 있음. `.ehpk`로 묶어 내 계정에 올리면 안경 메뉴에서 바로 열림. `g2-src/devotion/app.json` 준비돼 있음. 유효기간·비용은 미확인
+3. **설교 프롬프터용 TXT 자동 출력** — `sermon_auto.py`에 붙이기. 규칙은 5번
+4. 개인묵상 자동 넘김 속도 — 써 보고 조정 의견 받기
+
+## 4. 개발 방법
+
+### 빌드와 배포
+```
+: 【클라우드 작업 공간 또는 맥】
+cd g2-src/devotion && npm install && npx vite build
+```
+`dist/` 내용을 저장소의 `g2/`(메모는 `g2memo/`)에 덮어쓰고 main에 push.
+
+### 안경에서 열기
+1. 맥북 브라우저에서 hub.evenrealities.com/login에 Even 앱과 같은 계정으로 로그인
+2. 폰의 Even Realities 앱을 완전히 껐다 켬
+3. Even Hub 탭 오른쪽 위 개발자 메뉴 → Scan QR
+
+### 시뮬레이터 (push 전에 꼭 확인)
+```
+: 【클라우드 작업 공간】
+apt-get install -y libwebkit2gtk-4.1-0
+npx vite --host 127.0.0.1 --port 5173 &
+xvfb-run -a node node_modules/@evenrealities/evenhub-simulator/bin/index.js http://127.0.0.1:5173 --automation-port 9898 &
+curl -s -o shot.png http://127.0.0.1:9898/api/screenshot/glasses
+curl -s -X POST -H 'Content-Type: application/json' -d '{"action":"click"}' http://127.0.0.1:9898/api/input
+```
+입력은 `up` `down` `click` `double_click`. 화면 캡처는 투명 바탕이라 검은 바탕에 얹어서 봐야 함.
+
+### 화면 규칙
+- 576×288, 흑백(녹색), 줄 높이 27px 고정, 스크롤 없음 → 쪽 단위로 나눔(`paginate.ts`)
+- 배치: 머리줄(높이 30) / 본문(y 32, 높이 224, 8줄) / 꼬리줄(y 258)
+- 입력을 받는 칸은 하나만(`isEventCapture: 1`)
+- 한글은 잘 나옴. **히브리어는 글꼴에 없어** 지우고 한글 음역만 남김. 이모지도 지움
+- 외부 주소를 읽으려면 `app.json`의 network whitelist에 적어야 하고, 서버가 CORS를 허용해야 함(GitHub Pages는 됨)
+
+### 참고 자료
+- 문서: hub.evenrealities.com/docs
+- 틀: github.com/even-realities/evenhub-templates (text-heavy를 바탕으로 함. asr, image, minimal도 있음)
+- Claude Code 공식 플러그인: `/plugin marketplace add even-realities/everything-evenhub`
+- 한국어 되는 Hub 앱 목록: evenly.holo.li (비공식)
+
+## 5. 설교 프롬프터 (기본 텔레프롬프터 사용)
+
+- AI 모드는 준킴쌤 설교 속도를 못 따라감 → 수동으로 넘김
+- 기본 텔레프롬프터는 글자 크기·줄간격 조절이 없음. 한 화면 5~9줄과 폭만 조절됨
+- 그래서 원고를 프롬프터용 TXT로 바꿔 넣음. 규칙:
+  - 내용은 한 글자도 고치지 않음
+  - 한 줄에 한 호흡(15~20자), 문장 사이 빈 줄
+  - 서론·대지·결론은 `==========` 줄로 감쌈
+  - 성경 구절은 `[사무엘하 7:5]`처럼 출처를 앞에 두고 위아래 빈 줄 두 줄
+- 넣는 법: TXT를 iCloud Drive에 저장 → Even Realities 앱 텔레프롬프터에서 가져오기
+
+## 6. 알아 둘 것
+
+- G2에는 카메라와 스피커가 없음. 종이책을 보고 번역하는 것은 안 됨
+- 전자책 번역 앱은 준킴쌤이 의미 없다고 판단해 접음(책이 아니라 렌즈만 보게 되므로)
+- 카톡은 폰 알림을 넘겨받는 기본 기능으로 표시됨(답장은 안 됨)
+- 블루투스가 자주 끊기면: 아이폰 설정 → 일반 → 백그라운드 앱 새로 고침에서 Even Realities 켜기, 저전력 모드 끄기, 앱을 밀어서 끄지 않기
+- 아이폰 앱은 메모 앱 내용을 직접 못 읽음 → 그래서 맥미니를 거치는 구조
+
+## 7. 일하는 방식
+
+- 답은 짧게. 호칭은 준킴쌤
+- 명령 블록 첫 줄에 `: 【맥미니】` `: 【집맥북】`처럼 기기 라벨. 줄 안 `#` 주석 금지
+- Claude가 직접 할 수 있는 일(커밋·push 등)은 안내하지 말고 직접 함
+- 맥미니를 원격으로 재부팅하게 하지 않음
+- 새 앱 색감은 파랑·회색 말고 용도에 맞게(현재 폰 화면은 먹색 바탕 + 누런 금색)
+- 되돌리기 어려운 일은 절차보다 주의사항을 먼저 알림

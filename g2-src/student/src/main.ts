@@ -147,17 +147,38 @@ let api = '' // Apps Script 웹 앱 주소(열쇠 포함). QR 주소 끝 #g=... 
 }
 const demo = () => !api
 
+// fetch가 막히면 <script>(JSONP)로 한 번 더 시도한다. 실패하면 원인을 그대로 보여 준다.
+let useJsonp = false
+function jsonp(url: string): Promise<any> {
+  return new Promise((ok, no) => {
+    const cb = `g2cb${Date.now()}${Math.floor(Math.random() * 1e6)}`
+    const el = document.createElement('script')
+    const done = () => { delete (window as any)[cb]; el.remove(); clearTimeout(t) }
+    const t = setTimeout(() => { done(); no(new Error('jsonp timeout')) }, 20000)
+    ;(window as any)[cb] = (j: any) => { done(); ok(j) }
+    el.onerror = () => { done(); no(new Error('jsonp load error')) }
+    el.src = `${url}&cb=${cb}`
+    document.head.appendChild(el)
+  })
+}
+let lastErr = ''
 async function call<T>(params: string): Promise<T | string> {
-  try {
-    const r = await fetch(`${api}${api.includes('?') ? '&' : '?'}${params}`, { cache: 'no-store', redirect: 'follow' })
-    if (!r.ok) return `불러오지 못했습니다 (${r.status}).`
-    const j = await r.json()
-    if (j.error === 'key') return '열쇠가 맞지 않습니다.\n새 QR로 다시 열어 주세요.'
-    if (j.error) return `불러오지 못했습니다.\n${j.error}`
-    return j as T
-  } catch {
-    return '불러오지 못했습니다.\n인터넷 연결을 확인해 주세요.'
+  const url = `${api}${api.includes('?') ? '&' : '?'}${params}`
+  let j: any = null
+  if (!useJsonp) {
+    try {
+      const r = await fetch(url, { cache: 'no-store', redirect: 'follow' })
+      if (!r.ok) lastErr = `fetch ${r.status}`
+      else j = await r.json()
+    } catch (e) { lastErr = `fetch: ${String(e).slice(0, 80)}` }
   }
+  if (!j) {
+    try { j = await jsonp(url); useJsonp = true } catch (e) { lastErr += ` / ${String(e).slice(0, 60)}` }
+  }
+  if (!j) return `불러오지 못했습니다.\n${lastErr}`
+  if (j.error === 'key') return '열쇠가 맞지 않습니다.\n새 QR로 다시 열어 주세요.'
+  if (j.error) return `불러오지 못했습니다.\n${j.error}`
+  return j as T
 }
 const loadRoster = async (): Promise<Roster | string> => (demo() ? SAMPLE_ROSTER : call<Roster>('a=list'))
 const loadRecord = async (id: string): Promise<Record | string> =>
@@ -273,8 +294,8 @@ async function transcribe(pcm: string): Promise<string> {
     if (j.error === 'key') return '!열쇠가 맞지 않습니다.'
     if (j.error) return `!음성 인식이 안 됩니다.\n${j.error}`
     return j.text || '!알아듣지 못했습니다. 다시 눌러 말해 주세요.'
-  } catch {
-    return '!인터넷 연결을 확인해 주세요.'
+  } catch (e) {
+    return `!음성을 보내지 못했습니다.\n${String(e).slice(0, 80)}`
   }
 }
 

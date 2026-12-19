@@ -21,6 +21,15 @@ function setup() {
 
 function doGet(e) {
   const p = e.parameter || {};
+  const res = get_(p);
+  // JSONP: 앱이 fetch로 못 읽는 환경이면 <script>로 읽는다. cb는 함수 이름만 허용.
+  if (p.cb && /^[A-Za-z_$][\w$]{0,40}$/.test(p.cb)) {
+    return ContentService.createTextOutput(`${p.cb}(${res.getContent()})`).setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+  return res;
+}
+
+function get_(p) {
   const key = PropertiesService.getScriptProperties().getProperty('G2_KEY');
   if (!key || !p.k || !same_(p.k, key)) return out_({ error: 'key' });
   try {

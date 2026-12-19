@@ -145,6 +145,10 @@ let api = '' // Apps Script 웹 앱 주소(열쇠 포함). QR 주소 끝 #g=... 
     if (!api) try { api = localStorage.getItem(KEY_NAME) ?? '' } catch {}
   }
 }
+// 워크스페이스 계정이 만든 주소(/a/macros/도메인/s/...)는 폰에 다른 구글 로그인이 있으면 오류 화면이 온다.
+// 누구나 열 수 있는 /macros/s/... 주소로 바꿔 쓴다.
+const norm = (u: string) => u.replace(/^https:\/\/script\.google\.com\/a\/macros\/[^/]+\/s\//, 'https://script.google.com/macros/s/')
+api = norm(api)
 const demo = () => !api
 
 // fetch가 막히면 <script>(JSONP)로 한 번 더 시도한다. 실패하면 원인을 그대로 보여 준다.
@@ -167,7 +171,7 @@ async function call<T>(params: string): Promise<T | string> {
   let j: any = null
   if (!useJsonp) {
     try {
-      const r = await fetch(url, { cache: 'no-store', redirect: 'follow' })
+      const r = await fetch(url, { cache: 'no-store', redirect: 'follow', credentials: 'omit' })
       if (!r.ok) lastErr = `fetch ${r.status}`
       else j = await r.json()
     } catch (e) { lastErr = `fetch: ${String(e).slice(0, 80)}` }
@@ -289,7 +293,7 @@ async function transcribe(pcm: string): Promise<string> {
   if (demo()) return '하원이 요즘 출결 어때'
   const hints = [...new Set(roster.flatMap(s => [s.name_ko ?? '', given(s)]).filter(x => x.length >= 2))]
   try {
-    const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ pcm, hints }) })
+    const r = await fetch(api, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ pcm, hints }) })
     const j = await r.json()
     if (j.error === 'key') return '!열쇠가 맞지 않습니다.'
     if (j.error) return `!음성 인식이 안 됩니다.\n${j.error}`
@@ -394,7 +398,7 @@ document.getElementById('keysave')!.addEventListener('click', async () => {
   const m = v.match(/[#&]g=([^&\s]+)/) // QR 주소 전체를 붙여넣어도 됨
   if (m) v = decodeURIComponent(m[1])
   if (!/^https:\/\/script\.google\.com\//.test(v)) { msg.textContent = '열쇠 주소가 아닙니다.'; return }
-  api = v
+  api = norm(v)
   await bridge.setLocalStorage(KEY_NAME, v).catch(() => {})
   try { localStorage.setItem(KEY_NAME, v) } catch {}
   el.value = ''
@@ -410,11 +414,11 @@ document.getElementById('probe')!.addEventListener('click', async () => {
     ['github.io', 'https://joonkim-lab.github.io/morning-devotion/g2student/qr.html', { mode: 'no-cors' }],
     ['google.com', 'https://www.google.com/generate_204', { mode: 'no-cors' }],
     ['script(no-cors)', base ? `${base}?a=ping` : 'https://script.google.com/', { mode: 'no-cors' }],
-    ['script(cors)', base ? `${base}?a=ping` : 'https://script.google.com/', {}],
+    ['script(cors)', base ? `${base}?a=ping` : 'https://script.google.com/', { credentials: 'omit' }],
     ['usercontent', 'https://script.googleusercontent.com/', { mode: 'no-cors' }],
     ['firestore', 'https://firestore.googleapis.com/', { mode: 'no-cors' }],
   ]
-  out.textContent = `origin ${location.origin}\n`
+  out.textContent = `origin ${location.origin}\napi ${base.replace(/\/s\/.*/, '/s/…')}\n`
   for (const [name, url, init] of tests) {
     try { const r = await fetch(url, { cache: 'no-store', ...init }); out.textContent += `${name}: 됨 (${r.type} ${r.status})\n` }
     catch (e) { out.textContent += `${name}: 막힘 ${String(e).slice(0, 50)}\n` }

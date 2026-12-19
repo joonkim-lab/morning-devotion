@@ -143,3 +143,8 @@ function rotateKey() {
   PropertiesService.getScriptProperties().deleteProperty('G2_KEY');
   setup();
 }
+
+/** 연결 확인: 학생 수만 기록에 적는다(이름은 적지 않음). */
+function checkAccess() {
+  Logger.log('계정 ' + Session.getEffectiveUser().getEmail() + ' · 재학생 ' + list_().students.length + '명');
+}

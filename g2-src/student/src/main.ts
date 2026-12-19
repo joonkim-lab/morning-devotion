@@ -117,7 +117,26 @@ function buildPages(r: Record): Page[] {
 }
 
 // ── 자료 ──
-const bridge = await waitForEvenAppBridge()
+// 아이폰 카메라로 QR을 찍어 사파리에서 열린 경우: 안경 연결이 없으니 열쇠 주소 복사 화면만 보여 준다.
+const bridgeOrNone = await Promise.race([waitForEvenAppBridge(), new Promise<null>(r => setTimeout(() => r(null), 2500))])
+if (!bridgeOrNone) {
+  const g = new URLSearchParams(location.hash.slice(1)).get('g') ?? ''
+  const full = location.href
+  history.replaceState(null, '', location.pathname)
+  document.body.style.background = '#1c1f1d'
+  document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
+    <main style="margin:auto;padding:28px;max-width:480px;color:#e8ece6;font:16px/1.6 -apple-system,system-ui,sans-serif;text-align:center;">
+      <h1 style="font-size:19px;">학생 기록 열쇠</h1>
+      <p style="color:#93a096;">${g ? '아래 버튼을 눌러 복사한 뒤, Even 앱의 학생 기록 화면 「열쇠 주소 붙여넣기」 칸에 붙여넣고 「저장」을 누르세요.' : '열쇠가 없는 주소입니다. 맥의 QR을 다시 찍어 주세요.'}</p>
+      ${g ? '<button id="cp" style="margin-top:12px;padding:14px 22px;border-radius:12px;border:0;background:#8fc7a0;color:#1c1f1d;font-size:17px;font-weight:600;">열쇠 주소 복사</button><p id="ok" style="color:#8fc7a0;"></p>' : ''}
+    </main>`
+  document.getElementById('cp')?.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(full)
+    document.getElementById('ok')!.textContent = '복사했습니다. 이제 Even 앱으로 가서 붙여넣으세요.'
+  })
+  await new Promise(() => {}) // 여기서 멈춤
+}
+const bridge = bridgeOrNone!
 let api = '' // Apps Script 웹 앱 주소(열쇠 포함). QR 주소 끝 #g=... 로 들어온다.
 {
   const h = new URLSearchParams(location.hash.slice(1)).get('g') ?? ''

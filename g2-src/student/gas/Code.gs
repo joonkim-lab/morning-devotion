@@ -9,6 +9,7 @@ const PROJECT = 'qum-sis';
 const SCHOOL = 'qum';
 const ROOT = `projects/${PROJECT}/databases/(default)/documents`;
 const BASE = `https://firestore.googleapis.com/v1/${ROOT}`;
+const RELAY_URL = 'RELAY_URL_HERE'; // 클라우드 함수(relay/index.js) 주소
 
 function setup() {
   const p = PropertiesService.getScriptProperties();
@@ -174,9 +175,9 @@ function audit_(id) {
 /** 배포한 뒤 편집기에서 실행: 실행 기록에 QR 페이지 주소가 나온다. 그 주소를 맥 브라우저로 열어 QR을 찍는다. */
 function qrLink() {
   const key = PropertiesService.getScriptProperties().getProperty('G2_KEY');
-  const url = ScriptApp.getService().getUrl();
+  const url = RELAY_URL; // 2026-12-20: 폰에서 Apps Script 주소가 안 열려 클라우드 함수 주소를 쓴다
   if (!key) throw new Error('먼저 setup()을 실행하세요.');
-  if (!url) throw new Error('먼저 웹 앱으로 배포하세요.');
+  pushKeyHash();
   Logger.log('https://joonkim-lab.github.io/morning-devotion/g2student/qr.html#g=' + encodeURIComponent(url + '?k=' + key));
 }
 
@@ -191,4 +192,13 @@ function checkAccess() {
   Logger.log('계정 ' + Session.getEffectiveUser().getEmail() + ' · 재학생 ' + list_().students.length + '명');
   try { stt_(Utilities.base64Encode(Utilities.newBlob('').getBytes().concat(new Array(16000).fill(0))), []); Logger.log('음성 인식: 됨'); }
   catch (err) { Logger.log('음성 인식: 안 됨 · ' + err); }
+}
+
+/** 열쇠의 지문(sha256)만 Firestore g2relay/config 에 적는다. 클라우드 함수가 이 지문으로 열쇠를 확인한다. 열쇠 원문은 보내지 않는다. */
+function pushKeyHash() {
+  const key = PropertiesService.getScriptProperties().getProperty('G2_KEY');
+  if (!key) throw new Error('먼저 setup()을 실행하세요.');
+  const hash = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key)).replace(/=+$/, '');
+  fetch_('patch', `${BASE}/g2relay/config`, { fields: { keyHash: { stringValue: hash }, at: { timestampValue: new Date().toISOString() } } });
+  Logger.log('열쇠 지문을 올렸습니다.');
 }

@@ -14,6 +14,10 @@
         "https://script.google.com",
         "https://script.googleusercontent.com"
       ]
+    },
+    {
+      "name": "g2-microphone",
+      "desc": "학생 이름을 말로 물을 때 안경 마이크를 씁니다."
     }
   ],
   "supported_languages": [

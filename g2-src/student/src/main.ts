@@ -9,7 +9,8 @@ import { paginateLines } from './paginate'
 import type { Student, Grade, Att, Record, Roster } from './types'
 import { SAMPLE_ROSTER, SAMPLE_RECORDS } from './sample'
 
-// 교장용 학생 기록: 폰에서 학생을 고르면 안경에 요약 → 이번 학기 성적 → 출결을 보여 준다.
+// 교장용 학생 기록: 안경을 누르고 「하원이 요즘 출결 어때?」처럼 말하거나 폰에서 학생을 고르면
+// 안경에 요약 · 최근 2주 출결 · 이번 학기 성적 · 학기 출결을 보여 준다.
 // 자료는 qum-sis(Firestore)를 Apps Script 중계(gas/Code.gs)로 읽는다. 열쇠가 없으면 가짜 자료.
 const KEY_NAME = 'g2student'
 const BOX = { width: 576 - 8, height: 224 - 8 }
@@ -33,6 +34,10 @@ const clean = (s = '') => s.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0
 const nameOf = (s: Student) => clean(s.name_ko || `${s.first_en ?? ''} ${s.last_en ?? ''}`.trim() || s.id)
 const ATT: { [k: string]: string } = { 'u.a': '무단 결석', 'u.t': '무단 지각', 'e.a': '인정 결석', 'e.t': '인정 지각' }
 const status = (b?: number | null) => (b == null ? '' : b <= 4 ? '' : b <= 10 ? `  밀림 ${b}` : `  밀림 ${b}!`)
+
+const DAY = 86400000
+const ymd = (t: number) => new Date(t + 9 * 3600000).toISOString().slice(0, 10) // 한국 날짜
+const SEC = { summary: 0, recent: 1, grades: 2, term: 3 }
 
 function buildPages(r: Record): Page[] {
   const s = r.student
@@ -69,10 +74,23 @@ function buildPages(r: Record): Page[] {
     ...curAtt.map(a => `${md(a.date)}  ${ATT[finalCode(a)] ?? a.code}${a.note ? `  ${clean(a.note)}` : ''}`),
   ].join('\n')
 
+  const today = ymd(Date.now()), from = ymd(Date.now() - 13 * DAY)
+  const two = att.filter(a => a.date >= from && a.date <= today)
+  const c2 = (c: string) => two.filter(a => finalCode(a) === c).length
+  const recentText = two.length
+    ? [
+        `${md(from)} ~ ${md(today)}  예외 ${two.length}건`,
+        `무단 결석 ${c2('u.a')} · 무단 지각 ${c2('u.t')}`,
+        `인정 결석 ${c2('e.a')} · 인정 지각 ${c2('e.t')}`,
+        ...two.map(a => `${md(a.date)}  ${ATT[finalCode(a)] ?? a.code}${a.note ? `  ${clean(a.note)}` : ''}`),
+      ].join('\n')
+    : `${md(from)} ~ ${md(today)}\n결석·지각 기록이 없습니다.\n(출결은 예외만 기록하므로 모두 출석입니다.)`
+
   const sections: [string, string][] = [
     ['요약', summary],
+    ['최근 2주 출결', recentText],
     [`성적 ${termLabel(now)}`, scores || '이번 학기 성적이 없습니다.'],
-    ['출결', curAtt.length ? attText : `${termLabel(now)} 출결 예외 없음`],
+    ['학기 출결', curAtt.length ? attText : `${termLabel(now)} 출결 예외 없음`],
   ]
   const pages: Page[] = []
   sections.forEach(([title, body], si) => {
@@ -112,7 +130,7 @@ const loadRecord = async (id: string): Promise<Record | string> =>
   demo() ? SAMPLE_RECORDS[id] ?? '시험 자료가 없는 학생입니다.' : call<Record>(`a=student&id=${encodeURIComponent(id)}`)
 
 // ── 안경 ──
-let pages: Page[] = [{ label: '학생 기록', text: '폰 화면에서 학생을 골라 주세요.', section: -1 }]
+let pages: Page[] = [{ label: '학생 기록', text: '불러오는 중입니다…', section: -1 }]
 let current = 0
 const mk = (id: number, name: string, y: number, h: number, content: string, cap: 0 | 1) =>
   new TextContainerProperty({
@@ -128,7 +146,7 @@ await bridge.createStartUpPageContainer(
 let rendering: Promise<unknown> = Promise.resolve()
 function render() {
   const p = pages[current]
-  const foot = pages.length > 1 ? `${current + 1} / ${pages.length}   ·   누르면 다음 항목` : ''
+  const foot = mode === 'choose' ? '밀어서 고르고 누르면 열기' : listening ? '듣는 중…  다시 누르면 끝' : pages.length > 1 ? `${current + 1} / ${pages.length}  ·  밀면 넘김  ·  누르고 말하기` : '누르고 말하기'
   rendering = rendering.then(async () => {
     await bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: 1, containerName: 'head', content: p.label }))
     await bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: 2, containerName: 'body', content: p.text }))
@@ -137,27 +155,121 @@ function render() {
   return rendering
 }
 function go(i: number) { if (i < 0 || i >= pages.length || i === current) return; current = i; render().catch(console.error) }
-function nextSection() {
-  const now = pages[current].section
-  const i = pages.findIndex((p, k) => k > current && p.section !== now)
-  go(i === -1 ? 0 : i)
-}
 const say = (text: string) => { pages = [{ label: '학생 기록', text, section: -1 }]; current = 0; return render() }
-async function open(id: string) {
+async function open(id: string, section = SEC.summary) {
+  mode = 'view'
   await say('불러오는 중입니다…')
   const r = await loadRecord(id)
   if (typeof r === 'string') return say(r)
   pages = buildPages(r)
-  current = 0
+  current = Math.max(0, pages.findIndex(p => p.section === section))
   await render()
 }
+
+// ── 말로 묻기 ──
+let mode: 'view' | 'choose' = 'view'
+let listening = false
+let chunks: Uint8Array[] = []
+let stopTimer = 0
+let choices: { s: Student; section: number }[] = []
+const HOME = '누르고 말하세요.\n\n예) 하원이 요즘 출결 어때?\n     서연이 성적 보여 줘'
+
+function toBytes(x: unknown): Uint8Array {
+  if (x instanceof Uint8Array) return x
+  if (Array.isArray(x)) return Uint8Array.from(x as number[])
+  if (typeof x === 'string') return Uint8Array.from(atob(x), c => c.charCodeAt(0))
+  return new Uint8Array(0)
+}
+function b64(bytes: Uint8Array) {
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(out)
+}
+const given = (s: Student) => { const k = (s.name_ko ?? '').replace(/\(.*\)/, '').trim(); return k.length >= 3 ? k.slice(1) : k }
+
+// 말에서 학생과 보고 싶은 것을 찾는다.
+function understand(text: string) {
+  const t = text.replace(/\s+/g, '')
+  const section = /출결|출석|결석|지각|조퇴|빠졌|안왔|늦/.test(t) ? SEC.recent : /성적|점수|학점|공부|과목|GPA|밀린|진도/i.test(t) ? SEC.grades : SEC.summary
+  const full = roster.filter(s => s.name_ko && t.includes(s.name_ko.replace(/\(.*\)/, '').trim()))
+  const eng = roster.filter(s => s.first_en && t.toLowerCase().includes(s.first_en.toLowerCase()))
+  const byGiven = roster.filter(s => given(s).length >= 2 && t.includes(given(s)))
+  const hits = full.length ? full : byGiven.length ? byGiven : eng
+  return { hits, section }
+}
+
+async function startListening() {
+  if (listening) return
+  if (!roster.length) return void say('학생 명단을 아직 못 불러왔습니다.')
+  chunks = []
+  listening = true
+  mode = 'view'
+  pages = [{ label: '학생 기록 · 말로 묻기', text: '듣고 있습니다…\n\n학생 이름과 보고 싶은 것을 말하세요.', section: -1 }]
+  current = 0
+  render().catch(console.error)
+  await bridge.audioControl(true).catch(() => false)
+  stopTimer = window.setTimeout(stopListening, 7000)
+}
+
+async function stopListening() {
+  if (!listening) return
+  listening = false
+  clearTimeout(stopTimer)
+  await bridge.audioControl(false).catch(() => false)
+  const len = chunks.reduce((a, c) => a + c.length, 0)
+  if (len < 16000) return say('소리가 들리지 않았습니다.\n\n' + HOME) // 0.5초 미만
+  const pcm = new Uint8Array(len)
+  let o = 0
+  for (const c of chunks) { pcm.set(c, o); o += c.length }
+  chunks = []
+  await say('알아듣는 중…')
+  const text = await transcribe(b64(pcm))
+  if (text.startsWith('!')) return say(text.slice(1))
+  ask(text)
+}
+
+async function transcribe(pcm: string): Promise<string> {
+  if (demo()) return '하원이 요즘 출결 어때'
+  const hints = [...new Set(roster.flatMap(s => [s.name_ko ?? '', given(s)]).filter(x => x.length >= 2))]
+  try {
+    const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ pcm, hints }) })
+    const j = await r.json()
+    if (j.error === 'key') return '!열쇠가 맞지 않습니다.'
+    if (j.error) return `!음성 인식이 안 됩니다.\n${j.error}`
+    return j.text || '!알아듣지 못했습니다. 다시 눌러 말해 주세요.'
+  } catch {
+    return '!인터넷 연결을 확인해 주세요.'
+  }
+}
+
+function ask(text: string) {
+  const { hits, section } = understand(text)
+  if (hits.length === 1) return open(hits[0].id, section)
+  if (!hits.length) return say(`「${text}」\n\n학생 이름을 못 찾았습니다.\n다시 눌러 말해 주세요.`)
+  choices = hits.slice(0, 8).map(s => ({ s, section }))
+  mode = 'choose'
+  pages = choices.map((_, i) => ({
+    label: `「${text}」 · 누구인가요? ${i + 1}/${choices.length}`,
+    text: choices.map((x, j) => `${j === i ? '>' : '   '} ${nameOf(x.s)}  ${x.s.grade ?? ''}학년  ${x.s.id}`).join('\n'),
+    section: -1,
+  }))
+  current = 0
+  render().catch(console.error)
+}
 bridge.onEvenHubEvent(event => {
+  const pcm = event.audioEvent?.audioPcm
+  if (pcm) { if (listening) chunks.push(toBytes(pcm)); return }
   const t = (e?: { eventType?: OsEventTypeList }) => (e ? e.eventType ?? OsEventTypeList.CLICK_EVENT : null)
   const s = t(event.sysEvent), x = t(event.textEvent)
   if (s === OsEventTypeList.DOUBLE_CLICK_EVENT || x === OsEventTypeList.DOUBLE_CLICK_EVENT) return void bridge.shutDownPageContainer(1)
+  if (s === OsEventTypeList.SYSTEM_EXIT_EVENT || s === OsEventTypeList.ABNORMAL_EXIT_EVENT) return void bridge.audioControl(false)
   if (x === OsEventTypeList.SCROLL_TOP_EVENT) return go(current - 1)
   if (x === OsEventTypeList.SCROLL_BOTTOM_EVENT) return go(current + 1)
-  if (s === OsEventTypeList.CLICK_EVENT || x === OsEventTypeList.CLICK_EVENT) return nextSection()
+  if (s === OsEventTypeList.CLICK_EVENT || x === OsEventTypeList.CLICK_EVENT) {
+    if (listening) return void stopListening()
+    if (mode === 'choose') { const c = choices[current]; return void open(c.s.id, c.section) }
+    return void startListening()
+  }
 })
 
 // ── 폰 화면 ──
@@ -214,6 +326,7 @@ async function refresh() {
   roster = r.students
   msg.textContent = demo() ? '열쇠가 없어 시험용 가짜 자료를 보여 줍니다.' : `재학생 ${roster.length}명`
   show()
+  if (mode === 'view' && pages[0]?.section === -1 && !listening) await say(HOME)
 }
 const keyState = () => { document.getElementById('keystate')!.textContent = api ? '· 저장됨' : '· 없음' }
 document.getElementById('keysave')!.addEventListener('click', async () => {
@@ -234,6 +347,6 @@ q.addEventListener('input', show)
 keyState()
 await refresh()
 // 시험용: 주소 끝 #s=학생ID 이면 바로 연다.
-const pre = new URLSearchParams(location.hash.slice(1)).get('s')
-if (pre) await open(pre)
-else await render()
+const pre = new URLSearchParams(location.hash.slice(1))
+if (pre.get('s')) await open(pre.get('s')!)
+else if (pre.get('t')) ask(pre.get('t')!) // 시험용: #t=말한 문장

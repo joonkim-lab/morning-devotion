@@ -32,6 +32,39 @@ function doGet(e) {
   }
 }
 
+// 말로 묻기: 안경 마이크 소리(PCM s16le 16kHz mono, base64)를 받아 글자로 바꿔 돌려준다.
+// 본문은 text/plain JSON {k, pcm, hints[]} — 브라우저 사전 요청(CORS preflight)을 피하려고 text/plain.
+function doPost(e) {
+  let body = {};
+  try { body = JSON.parse(e.postData.contents || '{}'); } catch (err) { return out_({ error: 'bad body' }); }
+  const key = PropertiesService.getScriptProperties().getProperty('G2_KEY');
+  const k = (e.parameter || {}).k || body.k;
+  if (!key || !k || !same_(k, key)) return out_({ error: 'key' });
+  try {
+    if (!body.pcm || body.pcm.length > 1400000) return out_({ error: 'no audio' }); // 약 30초까지
+    return out_({ text: stt_(body.pcm, (body.hints || []).slice(0, 500)) });
+  } catch (err) {
+    return out_({ error: String(err).slice(0, 200) });
+  }
+}
+
+function stt_(pcm, hints) {
+  const res = UrlFetchApp.fetch('https://speech.googleapis.com/v1/speech:recognize', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': PROJECT },
+    payload: JSON.stringify({
+      config: {
+        encoding: 'LINEAR16', sampleRateHertz: 16000, languageCode: 'ko-KR',
+        speechContexts: [{ phrases: hints.concat(['출결', '출석', '결석', '지각', '성적', '점수']), boost: 15 }],
+      },
+      audio: { content: pcm },
+    }),
+  });
+  if (res.getResponseCode() >= 300) throw new Error(`Speech ${res.getResponseCode()}: ${res.getContentText().slice(0, 150)}`);
+  const j = JSON.parse(res.getContentText() || '{}');
+  return (j.results || []).map(r => ((r.alternatives || [])[0] || {}).transcript || '').join(' ').trim();
+}
+
 function same_(a, b) { // 길이·글자를 끝까지 비교
   if (a.length !== b.length) return false;
   let d = 0;
@@ -147,4 +180,6 @@ function rotateKey() {
 /** 연결 확인: 학생 수만 기록에 적는다(이름은 적지 않음). */
 function checkAccess() {
   Logger.log('계정 ' + Session.getEffectiveUser().getEmail() + ' · 재학생 ' + list_().students.length + '명');
+  try { stt_(Utilities.base64Encode(Utilities.newBlob('').getBytes().concat(new Array(16000).fill(0))), []); Logger.log('음성 인식: 됨'); }
+  catch (err) { Logger.log('음성 인식: 안 됨 · ' + err); }
 }

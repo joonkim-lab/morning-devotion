@@ -6,10 +6,12 @@ export const SAMPLE_ROSTER: Roster = {
   students: [
     { id: '9901', name_ko: '김하늘', last_en: 'Kim', first_en: 'Haneul', grade: 10 },
     { id: '9902', name_ko: '이도윤', last_en: 'Lee', first_en: 'Doyun', grade: 11 },
+    { id: '9903', name_ko: '정하원', last_en: 'Jung', first_en: 'Hawon', grade: 9 },
   ],
 }
 const g = (termCode: string, title: string, grade: string, score: number | null, credit: number, source = 'apex', behind: number | null = null) =>
   ({ termCode, title, grade, score, credit, source, behind })
+const ago = (n: number) => new Date(Date.now() + 9 * 3600000 - n * 86400000).toISOString().slice(0, 10)
 export const SAMPLE_RECORDS: { [id: string]: Record } = {
   '9901': {
     updated: SAMPLE_ROSTER.updated,
@@ -24,6 +26,15 @@ export const SAMPLE_RECORDS: { [id: string]: Record } = {
       { date: '2026-12-15', code: 'u.t', note: '' }, { date: '2026-11-28', code: 'u.a', approved: true, note: '감기' },
       { date: '2026-11-27', code: 'e.a', note: '감기' }, { date: '2026-10-08', code: 'u.t', note: '' },
       { date: '2026-09-19', code: 'u.a', note: '' },
+    ],
+  },
+  '9903': {
+    updated: SAMPLE_ROSTER.updated,
+    student: SAMPLE_ROSTER.students[2],
+    grades: [g('2026F', 'English 9', '', 82, 0.5, 'apex', 3), g('2026F', 'Algebra I', '', 71, 0.5, 'apex', 9)],
+    attendance: [
+      { date: ago(1), code: 'u.t', note: '' }, { date: ago(4), code: 'u.t', note: '' },
+      { date: ago(8), code: 'u.a', approved: true, note: '병원' }, { date: ago(30), code: 'u.a', note: '' },
     ],
   },
 }

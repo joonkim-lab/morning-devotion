@@ -128,3 +128,18 @@ function audit_(id) {
     });
   } catch (e) { /* 기록 실패는 열람을 막지 않음 */ }
 }
+
+/** 배포한 뒤 편집기에서 실행: 실행 기록에 QR 페이지 주소가 나온다. 그 주소를 맥 브라우저로 열어 QR을 찍는다. */
+function qrLink() {
+  const key = PropertiesService.getScriptProperties().getProperty('G2_KEY');
+  const url = ScriptApp.getService().getUrl();
+  if (!key) throw new Error('먼저 setup()을 실행하세요.');
+  if (!url) throw new Error('먼저 웹 앱으로 배포하세요.');
+  Logger.log('https://joonkim-lab.github.io/morning-devotion/g2student/qr.html#g=' + encodeURIComponent(url + '?k=' + key));
+}
+
+/** 열쇠를 바꿀 때: 실행 후 qrLink()로 새 QR을 만들고 안경 앱에 다시 찍는다. 옛 QR은 바로 못 쓴다. */
+function rotateKey() {
+  PropertiesService.getScriptProperties().deleteProperty('G2_KEY');
+  setup();
+}

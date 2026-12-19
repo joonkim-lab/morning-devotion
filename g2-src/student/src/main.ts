@@ -340,7 +340,9 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     </header>
     <input id="q" type="search" placeholder="이름, 영문 이름, ID, 학년(10)" autocomplete="off"
       style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid ${C.line};background:${C.card};color:${C.text};font-size:16px;">
-    <p id="msg" style="font-size:12px;color:${C.dim};margin:10px 0 0;"></p>
+    <p id="msg" style="font-size:12px;color:${C.dim};margin:10px 0 0;white-space:pre-wrap;"></p>
+    <button id="probe" style="margin-top:8px;padding:6px 12px;border-radius:999px;border:1px solid ${C.line};background:${C.card};color:${C.text};font-size:12px;">연결 검사</button>
+    <pre id="probeout" style="font-size:11px;color:${C.dim};white-space:pre-wrap;"></pre>
     <ul id="list" style="list-style:none;padding:0;margin:6px 0 0;"></ul>
     <div style="margin-top:18px;border-top:1px solid ${C.line};padding-top:14px;">
       <div style="font-size:13px;color:${C.accent};margin-bottom:8px;">열쇠 <span id="keystate" style="color:${C.dim};"></span></div>
@@ -400,6 +402,24 @@ document.getElementById('keysave')!.addEventListener('click', async () => {
   refresh()
 })
 document.getElementById('reload')!.addEventListener('click', () => refresh())
+// 어느 주소가 막히는지 가린다. no-cors는 CORS와 상관없이 '나가기라도 했는지'만 본다.
+document.getElementById('probe')!.addEventListener('click', async () => {
+  const out = document.getElementById('probeout')!
+  const base = api.split('?')[0]
+  const tests: [string, string, RequestInit][] = [
+    ['github.io', 'https://joonkim-lab.github.io/morning-devotion/g2student/qr.html', { mode: 'no-cors' }],
+    ['google.com', 'https://www.google.com/generate_204', { mode: 'no-cors' }],
+    ['script(no-cors)', base ? `${base}?a=ping` : 'https://script.google.com/', { mode: 'no-cors' }],
+    ['script(cors)', base ? `${base}?a=ping` : 'https://script.google.com/', {}],
+    ['usercontent', 'https://script.googleusercontent.com/', { mode: 'no-cors' }],
+    ['firestore', 'https://firestore.googleapis.com/', { mode: 'no-cors' }],
+  ]
+  out.textContent = `origin ${location.origin}\n`
+  for (const [name, url, init] of tests) {
+    try { const r = await fetch(url, { cache: 'no-store', ...init }); out.textContent += `${name}: 됨 (${r.type} ${r.status})\n` }
+    catch (e) { out.textContent += `${name}: 막힘 ${String(e).slice(0, 50)}\n` }
+  }
+})
 q.addEventListener('input', show)
 keyState()
 await refresh()

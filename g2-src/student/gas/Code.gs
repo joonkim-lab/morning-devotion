@@ -55,7 +55,7 @@ function stt_(pcm, hints) {
     payload: JSON.stringify({
       config: {
         encoding: 'LINEAR16', sampleRateHertz: 16000, languageCode: 'ko-KR',
-        speechContexts: [{ phrases: hints.concat(['출결', '출석', '결석', '지각', '성적', '점수']), boost: 15 }],
+        speechContexts: [{ phrases: hints.concat(['출결', '출석', '결석', '지각', '성적', '점수', '완료', '성적표', '학점']), boost: 15 }],
       },
       audio: { content: pcm },
     }),

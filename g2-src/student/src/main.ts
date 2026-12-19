@@ -37,7 +37,7 @@ const status = (b?: number | null) => (b == null ? '' : b <= 4 ? '' : b <= 10 ? 
 
 const DAY = 86400000
 const ymd = (t: number) => new Date(t + 9 * 3600000).toISOString().slice(0, 10) // 한국 날짜
-const SEC = { summary: 0, recent: 1, grades: 2, term: 3 }
+const SEC = { summary: 0, recent: 1, grades: 2, done: 3, term: 4 }
 
 function buildPages(r: Record): Page[] {
   const s = r.student
@@ -74,6 +74,21 @@ function buildPages(r: Record): Page[] {
     ...curAtt.map(a => `${md(a.date)}  ${ATT[finalCode(a)] ?? a.code}${a.note ? `  ${clean(a.note)}` : ''}`),
   ].join('\n')
 
+  // 완료 성적: 등급(A~F)이 매겨진 과목, 최근 학기부터
+  const done = grades.filter(g => g.grade && /^[A-F]/.test(g.grade))
+  const doneTerms = [...new Set(done.map(g => g.termCode!))].sort((a, b) => termKey(b) - termKey(a))
+  const doneText = done.length
+    ? [
+        `누적 GPA ${cum != null ? cum.toFixed(2) : '-'} · 이수 ${done.reduce((a, g) => a + (g.credit ?? 0), 0)}학점`,
+        ...doneTerms.flatMap(tc => {
+          const rows = done.filter(g => g.termCode === tc)
+          const tg = gpa(rows)
+          return [`[${termLabel(tc)}]${tg != null ? `  GPA ${tg.toFixed(2)}` : ''}`,
+            ...rows.map(g => `${clean(g.title)}  ${g.grade}${typeof g.score === 'number' ? `  ${Math.round(g.score)}%` : ''}`)]
+        }),
+      ].join('\n')
+    : '완료된 과목 성적이 아직 없습니다.'
+
   const today = ymd(Date.now()), from = ymd(Date.now() - 13 * DAY)
   const two = att.filter(a => a.date >= from && a.date <= today)
   const c2 = (c: string) => two.filter(a => finalCode(a) === c).length
@@ -90,6 +105,7 @@ function buildPages(r: Record): Page[] {
     ['요약', summary],
     ['최근 2주 출결', recentText],
     [`성적 ${termLabel(now)}`, scores || '이번 학기 성적이 없습니다.'],
+    ['완료 성적', doneText],
     ['학기 출결', curAtt.length ? attText : `${termLabel(now)} 출결 예외 없음`],
   ]
   const pages: Page[] = []
@@ -172,7 +188,7 @@ let listening = false
 let chunks: Uint8Array[] = []
 let stopTimer = 0
 let choices: { s: Student; section: number }[] = []
-const HOME = '누르고 말하세요.\n\n예) 하원이 요즘 출결 어때?\n     서연이 성적 보여 줘'
+const HOME = '누르고 말하세요.\n\n예) 하원이 요즘 출결 어때?\n     서연이 성적 보여 줘\n     도윤이 완료된 성적 알려 줘'
 
 function toBytes(x: unknown): Uint8Array {
   if (x instanceof Uint8Array) return x
@@ -190,7 +206,9 @@ const given = (s: Student) => { const k = (s.name_ko ?? '').replace(/\(.*\)/, ''
 // 말에서 학생과 보고 싶은 것을 찾는다.
 function understand(text: string) {
   const t = text.replace(/\s+/g, '')
-  const section = /출결|출석|결석|지각|조퇴|빠졌|안왔|늦/.test(t) ? SEC.recent : /성적|점수|학점|공부|과목|GPA|밀린|진도/i.test(t) ? SEC.grades : SEC.summary
+  const section = /출결|출석|결석|지각|조퇴|빠졌|안왔|늦/.test(t) ? SEC.recent
+    : /완료|최종|지난|이수|성적표|나온|끝난|마친|확정/.test(t) ? SEC.done
+    : /성적|점수|학점|공부|과목|GPA|밀린|진도/i.test(t) ? SEC.grades : SEC.summary
   const full = roster.filter(s => s.name_ko && t.includes(s.name_ko.replace(/\(.*\)/, '').trim()))
   const eng = roster.filter(s => s.first_en && t.toLowerCase().includes(s.first_en.toLowerCase()))
   const byGiven = roster.filter(s => given(s).length >= 2 && t.includes(given(s)))

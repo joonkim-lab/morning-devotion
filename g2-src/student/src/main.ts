@@ -117,11 +117,10 @@ function buildPages(r: Record): Page[] {
 }
 
 // ── 자료 ──
-// 아이폰 카메라로 QR을 찍어 사파리에서 열린 경우: 안경 연결이 없으니 열쇠 주소 복사 화면만 보여 준다.
-const bridgeOrNone = await Promise.race([waitForEvenAppBridge(), new Promise<null>(r => setTimeout(() => r(null), 2500))])
-if (!bridgeOrNone) {
+// 아이폰 카메라로 QR을 찍어 사파리에서 열린 경우(#...&copy=1): 열쇠 주소 복사 화면만 보여 준다.
+if (new URLSearchParams(location.hash.slice(1)).get('copy') === '1') {
   const g = new URLSearchParams(location.hash.slice(1)).get('g') ?? ''
-  const full = location.href
+  const full = location.href.replace(/&copy=1/, '')
   history.replaceState(null, '', location.pathname)
   document.body.style.background = '#1c1f1d'
   document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
@@ -136,7 +135,7 @@ if (!bridgeOrNone) {
   })
   await new Promise(() => {}) // 여기서 멈춤
 }
-const bridge = bridgeOrNone!
+const bridge = await waitForEvenAppBridge()
 let api = '' // Apps Script 웹 앱 주소(열쇠 포함). QR 주소 끝 #g=... 로 들어온다.
 {
   const h = new URLSearchParams(location.hash.slice(1)).get('g') ?? ''

@@ -8,7 +8,7 @@ if (!/^https:\/\/script\.google\.com\//.test(g)) {
 } else {
   const app = new URL('./', location.href).href + '#g=' + encodeURIComponent(g)
   const q = qrcode(0, 'L')
-  q.addData(app)
+  q.addData(app + '&copy=1') // 아이폰 카메라로 찍으면 복사 화면
   q.make()
   box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })
   document.getElementById('copy')!.addEventListener('click', () => navigator.clipboard.writeText(app))

@@ -119,7 +119,7 @@ function buildPages(r: Record): Page[] {
 
 // ── 자료 ──
 // 아이폰 카메라로 QR을 찍어 사파리에서 열린 경우(#...&copy=1): 열쇠 주소 복사 화면만 보여 준다.
-if (new URLSearchParams(location.hash.slice(1)).get('copy') === '1') {
+if (new URLSearchParams(location.hash.slice(1)).get('copy') === '1' && /Safari\//.test(navigator.userAgent)) { // 앱 안 웹뷰에는 Safari/ 가 없다
   const g = new URLSearchParams(location.hash.slice(1)).get('g') ?? ''
   const full = location.href.replace(/&copy=1/, '')
   history.replaceState(null, '', location.pathname)
@@ -434,9 +434,21 @@ document.getElementById('probe')!.addEventListener('click', async () => {
     ['script tag', () => new Promise(ok => { const cb = `p${Date.now()}`; (window as any)[cb] = (j: any) => ok(`됨 ${JSON.stringify(j).slice(0, 20)}`)
       const el = document.createElement('script'); el.onerror = () => ok('load error'); el.src = `${base}?a=ping&cb=${cb}`; document.head.appendChild(el); setTimeout(() => ok('timeout'), 15000) })],
   ]
+  more.push(
+    ['script 첫 응답', async () => { try { await fetch(`${base}?a=ping`, { mode: 'no-cors', redirect: 'error' }); return '바로 응답(넘겨주기 없음)' } catch { return '넘겨주기(정상)' } }],
+    ['cors usercontent', async () => { const r = await fetch('https://script.googleusercontent.com/', { cache: 'no-store' }); return `${r.status}` }],
+    ['cors googleapis', async () => { const r = await fetch('https://www.googleapis.com/discovery/v1/apis?fields=kind', { cache: 'no-store' }); return `${r.status}` }],
+    ['script post', async () => { const r = await fetch(base, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain' }, body: '{}' }); return `${r.status}` }],
+  )
   for (const [name, run] of more) {
     try { out.textContent += `${name}: ${await run()}\n` } catch (e) { out.textContent += `${name}: 막힘 ${String(e).slice(0, 40)}\n` }
   }
+  out.textContent += `UA ${navigator.userAgent.slice(0, 140)}\n`
+  // 구글이 실제로 무엇을 돌려주는지 눈으로 본다.
+  const fr = document.createElement('iframe')
+  fr.src = `${base}?a=ping`
+  fr.style.cssText = 'width:100%;height:150px;background:#fff;border:1px solid #555;margin-top:8px;'
+  out.after(fr)
 })
 q.addEventListener('input', show)
 keyState()

@@ -10,7 +10,6 @@ import { paginate } from './paginate'
 // 아이폰 메모 「Even G2」 폴더 → 맥미니가 암호화해 올린 파일을 열쇠로 풀어 보여 준다.
 // 열쇠는 QR 주소 끝(#k=...)으로 들어오고, 이 기기에만 저장된다.
 const SOURCES = [
-  'notes.enc.json',
   'https://joonkim-lab.github.io/morning-devotion/g2memo/notes.enc.json',
   'https://raw.githubusercontent.com/joonkim-lab/morning-devotion/main/g2memo/notes.enc.json',
 ]
@@ -153,8 +152,30 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     <div id="label" style="font-size:13px;color:#c9b77a;margin-bottom:8px;"></div>
     <pre id="mirror" style="background:#2a2823;border:1px solid #3d3a32;border-radius:12px;padding:18px;font:15px/1.65 -apple-system,system-ui,sans-serif;white-space:pre-wrap;word-break:keep-all;color:#ece6d6;margin:0;"></pre>
     <p style="font-size:12px;color:#9a9a8a;margin-top:12px;">아이폰 메모의 「Even G2」 폴더가 5분 안에 반영됩니다.</p>
+    <div style="margin-top:18px;border-top:1px solid #3d3a32;padding-top:14px;">
+      <div style="font-size:13px;color:#c9b77a;margin-bottom:8px;">열쇠 <span id="keystate" style="color:#9a9a8a;"></span></div>
+      <div style="display:flex;gap:8px;">
+        <input id="keyin" type="password" placeholder="열쇠 붙여넣기" autocomplete="off" style="flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid #3d3a32;background:#2a2823;color:#ece6d6;font-size:14px;">
+        <button id="keysave" style="padding:10px 14px;border-radius:10px;border:0;background:#c9b77a;color:#1e1c18;font-size:14px;font-weight:600;">저장</button>
+      </div>
+    </div>
   </main>`
 document.getElementById('reload')!.onclick = () => refresh()
+const keyState = () => { document.getElementById('keystate')!.textContent = keyStr ? '· 저장됨' : '· 없음' }
+document.getElementById('keysave')!.onclick = async () => {
+  const el = document.getElementById('keyin') as HTMLInputElement
+  let v = el.value.trim()
+  const m = v.match(/[#&]k=([A-Za-z0-9_-]+)/) // QR 주소 전체를 붙여넣어도 됨
+  if (m) v = m[1]
+  if (!v) return
+  keyStr = v
+  await bridge.setLocalStorage('g2memo_key', v).catch(() => {})
+  try { localStorage.setItem('g2memo_key', v) } catch {}
+  el.value = ''
+  keyState()
+  refresh()
+}
+keyState()
 function mirror() {
   const m = document.getElementById('mirror')
   if (!m) return

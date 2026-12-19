@@ -7,7 +7,7 @@ URL="https://joonkim-lab.github.io/morning-devotion/g2memo/"
 PLIST="$HOME/Library/LaunchAgents/com.joonkim.g2memo.plist"
 
 echo "1/5 필요한 파이썬 꾸러미 설치"
-"$PY" -m pip install --user -q cryptography qrcode 2>/dev/null || "$PY" -m pip install --user -q --break-system-packages cryptography qrcode
+"$PY" -m pip install --user -q cryptography qrcode pillow 2>/dev/null || "$PY" -m pip install --user -q --break-system-packages cryptography qrcode pillow
 
 echo "2/5 열쇠 만들기"
 mkdir -p "$STATE"; chmod 700 "$STATE"

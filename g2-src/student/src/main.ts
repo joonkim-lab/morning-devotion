@@ -6,77 +6,114 @@ import {
   OsEventTypeList,
 } from '@evenrealities/even_hub_sdk'
 import { paginateLines } from './paginate'
-import type { Student, Count } from './types'
-import { SAMPLE } from './sample'
+import type { Student, Grade, Att, Record, Roster } from './types'
+import { SAMPLE_ROSTER, SAMPLE_RECORDS } from './sample'
 
-// 교장용 학생 기록 보기: 폰에서 학생을 고르면 안경에 요약 → 성적 → 출결을 쪽으로 보여 준다.
-// 지금은 가짜 자료(sample.ts)로만 돈다. 실제 자료를 어디서 받을지는 아직 정하지 않음.
-const BODY_PAD = 4
-const BOX = { width: 576 - 2 * BODY_PAD, height: 224 - 2 * BODY_PAD }
+// 교장용 학생 기록: 폰에서 학생을 고르면 안경에 요약 → 이번 학기 성적 → 출결을 보여 준다.
+// 자료는 qum-sis(Firestore)를 Apps Script 중계(gas/Code.gs)로 읽는다. 열쇠가 없으면 가짜 자료.
+const KEY_NAME = 'g2student'
+const BOX = { width: 576 - 8, height: 224 - 8 }
 
 interface Page { label: string; text: string; section: number }
 
-const sum = (c: Count) => c.ill + c.unexcused + c.other
-const avg = (s: Student) =>
-  s.scores.length ? s.scores.reduce((a, x) => a + (x.mid + x.final) / 2, 0) / s.scores.length : 0
-const who = (s: Student) => `${s.grade}-${s.cls} ${s.no}번 ${s.name}`
-const md = (iso: string) => { const [, m, d] = iso.split('-'); return `${+m}/${+d}` }
-
-function countLine(label: string, c: Count) {
-  const n = sum(c)
-  if (!n) return `${label}  0`
-  const parts = [c.ill && `질병 ${c.ill}`, c.unexcused && `미인정 ${c.unexcused}`, c.other && `기타 ${c.other}`].filter(Boolean)
-  return `${label}  ${n}  (${parts.join(' · ')})`
+// ── 계산 ──
+const PTS: { [k: string]: number } = { A: 4, B: 3, C: 2, D: 1, F: 0 }
+const termKey = (tc = '') => { const m = /^(\d{4})([FSU])$/.exec(tc); return m ? +m[1] + ({ F: 0.5, S: 0, U: 0.25 } as any)[m[2]] : 0 }
+const termOfDate = (d: string) => { const [y, m] = d.split('-').map(Number); return m >= 8 ? `${y}F` : `${y}S` }
+const termLabel = (tc = '') => { const m = /^(\d{4})([FSU])$/.exec(tc); if (!m) return tc; const y = +m[1]
+  return m[2] === 'F' ? `Fall ${y}-${String(y + 1).slice(2)}` : m[2] === 'S' ? `Spring ${y - 1}-${String(y).slice(2)}` : `Summer ${y - 1}-${String(y).slice(2)}` }
+const finalCode = (a: Att) => (a.approved ? a.code.replace('u.', 'e.') : a.code)
+function gpa(rows: Grade[]) {
+  const done = rows.filter(r => r.grade && r.grade in PTS && (r.credit ?? 0) > 0)
+  const cr = done.reduce((a, r) => a + (r.credit ?? 0), 0)
+  return cr ? done.reduce((a, r) => a + PTS[r.grade!] * (r.credit ?? 0), 0) / cr : null
 }
+const md = (iso: string) => { const [, m, d] = iso.split('-'); return `${+m}/${+d}` }
+const clean = (s = '') => s.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '').replace(/[\u0590-\u05FF\uFB1D-\uFB4F]+/g, '').trim()
+const nameOf = (s: Student) => clean(s.name_ko || `${s.first_en ?? ''} ${s.last_en ?? ''}`.trim() || s.id)
+const ATT: { [k: string]: string } = { 'u.a': '무단 결석', 'u.t': '무단 지각', 'e.a': '인정 결석', 'e.t': '인정 지각' }
+const status = (b?: number | null) => (b == null ? '' : b <= 4 ? '' : b <= 10 ? `  밀림 ${b}` : `  밀림 ${b}!`)
 
-function buildPages(s: Student, updated: string): Page[] {
-  const a = s.attendance
-  const low = s.scores.filter(x => x.ach === 'D' || x.ach === 'E').map(x => x.subject)
+function buildPages(r: Record): Page[] {
+  const s = r.student
+  const grades = r.grades.filter(g => g.termCode)
+  const att = r.attendance.map(a => ({ ...a, termCode: a.termCode || termOfDate(a.date) })).sort((a, b) => b.date.localeCompare(a.date))
+  const terms = [...new Set([...grades.map(g => g.termCode!), ...att.map(a => a.termCode)])].sort((a, b) => termKey(b) - termKey(a))
+  const now = terms[0] ?? ''
+  const cur = grades.filter(g => g.termCode === now).sort((a, b) => (a.title ?? '').localeCompare(b.title ?? ''))
+  const curAtt = att.filter(a => a.termCode === now)
+  const cnt = (c: string) => curAtt.filter(a => finalCode(a) === c).length
+  const cum = gpa(grades)
+  const scored = cur.filter(g => typeof g.score === 'number')
+  const avg = scored.length ? scored.reduce((a, g) => a + (g.score as number), 0) / scored.length : null
+  const behind = cur.filter(g => (g.behind ?? 0) > 4)
+
+  const who = `${nameOf(s)}${s.grade ? ` · ${s.grade}학년` : ''}`
   const summary = [
-    `${s.grade}학년 ${s.cls}반 ${s.no}번  ${s.name}`,
-    `성적  ${s.term} 평균 ${avg(s).toFixed(1)}점 · ${s.scores.length}과목`,
-    `출결  결석 ${sum(a.absent)} · 지각 ${sum(a.late)} · 조퇴 ${sum(a.early)} · 결과 ${sum(a.partial)}`,
-    `미인정  결석 ${a.absent.unexcused} · 지각 ${a.late.unexcused}`,
-    low.length ? `살필 과목  ${low.join(', ')}` : '',
-    a.recent[0] ? `최근  ${md(a.recent[0].date)} ${a.recent[0].kind} (${a.recent[0].reason})` : '최근  출결 기록 없음',
-    s.note ? `메모  ${s.note}` : '',
-  ].filter(Boolean).join('\n')
-
-  const scores = s.scores.map(x => `${x.subject}  ${x.mid} · ${x.final} · 수행 ${x.perf}   ${x.ach}`).join('\n')
-  const att = [
-    countLine('결석', a.absent), countLine('지각', a.late), countLine('조퇴', a.early), countLine('결과', a.partial),
+    `${nameOf(s)}  (${s.id})${s.grade ? `  ${s.grade}학년` : ''}`,
+    `${termLabel(now)} · ${cur.length}과목${avg != null ? ` · 평균 ${avg.toFixed(1)}` : ''}`,
+    cum != null ? `누적 GPA ${cum.toFixed(2)}` : '누적 GPA 없음',
+    behind.length ? `밀린 과목 ${behind.length}  ${behind.map(g => clean(g.title)).join(', ')}` : '밀린 과목 없음',
+    `출결  무단 결석 ${cnt('u.a')} · 지각 ${cnt('u.t')}`,
+    `      인정 결석 ${cnt('e.a')} · 지각 ${cnt('e.t')}`,
+    att[0] ? `최근  ${md(att[0].date)} ${ATT[finalCode(att[0])] ?? att[0].code}` : '최근  출결 기록 없음',
   ].join('\n')
-  const recent = a.recent.length
-    ? a.recent.map(r => `${md(r.date)}  ${r.kind}  ${r.reason}`).join('\n')
-    : '출결 기록이 없습니다.'
+
+  const scores = cur.map(g => {
+    const sc = typeof g.score === 'number' ? `${Math.round(g.score)}%` : ''
+    return `${clean(g.title)}  ${[sc, g.grade].filter(Boolean).join(' ')}${status(g.behind)}`
+  }).join('\n')
+
+  const attText = [
+    `${termLabel(now)}  무단 ${cnt('u.a') + cnt('u.t')} · 인정 ${cnt('e.a') + cnt('e.t')}`,
+    ...curAtt.map(a => `${md(a.date)}  ${ATT[finalCode(a)] ?? a.code}${a.note ? `  ${clean(a.note)}` : ''}`),
+  ].join('\n')
 
   const sections: [string, string][] = [
     ['요약', summary],
-    [`성적 ${s.term} (중간·기말·수행)`, scores || '성적 자료가 없습니다.'],
-    ['출결', `${att}\n\n${recent}`],
+    [`성적 ${termLabel(now)}`, scores || '이번 학기 성적이 없습니다.'],
+    ['출결', curAtt.length ? attText : `${termLabel(now)} 출결 예외 없음`],
   ]
   const pages: Page[] = []
   sections.forEach(([title, body], si) => {
-    // 한 줄씩 끊어 쪽을 나눈다(빈 줄은 문단 구분).
     const chunks = paginateLines(body, BOX)
-    chunks.forEach((t, j) =>
-      pages.push({
-        label: `${who(s)} · ${title}${chunks.length > 1 ? ` ${j + 1}/${chunks.length}` : ''}`,
-        text: t,
-        section: si,
-      }),
-    )
+    chunks.forEach((t, j) => pages.push({ label: `${who} · ${title}${chunks.length > 1 ? ` ${j + 1}/${chunks.length}` : ''}`, text: t, section: si }))
   })
-  void updated
   return pages
 }
 
+// ── 자료 ──
 const bridge = await waitForEvenAppBridge()
-const data = SAMPLE
+let api = '' // Apps Script 웹 앱 주소(열쇠 포함). QR 주소 끝 #g=... 로 들어온다.
+{
+  const h = new URLSearchParams(location.hash.slice(1)).get('g') ?? ''
+  if (h) { api = h; await bridge.setLocalStorage(KEY_NAME, h).catch(() => {}); try { localStorage.setItem(KEY_NAME, h) } catch {} }
+  else {
+    api = (await bridge.getLocalStorage(KEY_NAME).catch(() => '')) || ''
+    if (!api) try { api = localStorage.getItem(KEY_NAME) ?? '' } catch {}
+  }
+}
+const demo = () => !api
 
+async function call<T>(params: string): Promise<T | string> {
+  try {
+    const r = await fetch(`${api}${api.includes('?') ? '&' : '?'}${params}`, { cache: 'no-store', redirect: 'follow' })
+    if (!r.ok) return `불러오지 못했습니다 (${r.status}).`
+    const j = await r.json()
+    if (j.error === 'key') return '열쇠가 맞지 않습니다.\n새 QR로 다시 열어 주세요.'
+    if (j.error) return `불러오지 못했습니다.\n${j.error}`
+    return j as T
+  } catch {
+    return '불러오지 못했습니다.\n인터넷 연결을 확인해 주세요.'
+  }
+}
+const loadRoster = async (): Promise<Roster | string> => (demo() ? SAMPLE_ROSTER : call<Roster>('a=list'))
+const loadRecord = async (id: string): Promise<Record | string> =>
+  demo() ? SAMPLE_RECORDS[id] ?? '시험 자료가 없는 학생입니다.' : call<Record>(`a=student&id=${encodeURIComponent(id)}`)
+
+// ── 안경 ──
 let pages: Page[] = [{ label: '학생 기록', text: '폰 화면에서 학생을 골라 주세요.', section: -1 }]
 let current = 0
-
 const mk = (id: number, name: string, y: number, h: number, content: string, cap: 0 | 1) =>
   new TextContainerProperty({
     xPosition: 0, yPosition: y, width: 576, height: h, borderWidth: 0, borderColor: 5,
@@ -88,7 +125,6 @@ await bridge.createStartUpPageContainer(
     textObject: [mk(1, 'head', 0, 30, pages[0].label, 0), mk(2, 'body', 32, 224, pages[0].text, 1), mk(3, 'foot', 258, 30, '', 0)],
   }),
 )
-
 let rendering: Promise<unknown> = Promise.resolve()
 function render() {
   const p = pages[current]
@@ -100,22 +136,21 @@ function render() {
   })
   return rendering
 }
-function go(i: number) {
-  if (i < 0 || i >= pages.length || i === current) return
-  current = i
-  render().catch(console.error)
-}
+function go(i: number) { if (i < 0 || i >= pages.length || i === current) return; current = i; render().catch(console.error) }
 function nextSection() {
   const now = pages[current].section
   const i = pages.findIndex((p, k) => k > current && p.section !== now)
   go(i === -1 ? 0 : i)
 }
-function open(s: Student) {
-  pages = buildPages(s, data.updated)
+const say = (text: string) => { pages = [{ label: '학생 기록', text, section: -1 }]; current = 0; return render() }
+async function open(id: string) {
+  await say('불러오는 중입니다…')
+  const r = await loadRecord(id)
+  if (typeof r === 'string') return say(r)
+  pages = buildPages(r)
   current = 0
-  render().catch(console.error)
+  await render()
 }
-
 bridge.onEvenHubEvent(event => {
   const t = (e?: { eventType?: OsEventTypeList }) => (e ? e.eventType ?? OsEventTypeList.CLICK_EVENT : null)
   const s = t(event.sysEvent), x = t(event.textEvent)
@@ -125,43 +160,80 @@ bridge.onEvenHubEvent(event => {
   if (s === OsEventTypeList.CLICK_EVENT || x === OsEventTypeList.CLICK_EVENT) return nextSection()
 })
 
-// ── 폰 화면: 이름·학년반으로 찾고 누르면 안경에 띄움 ──
+// ── 폰 화면 ──
 const C = { bg: '#1c1f1d', card: '#252a27', line: '#36403a', text: '#e8ece6', accent: '#8fc7a0', dim: '#93a096' }
 document.body.style.background = C.bg
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   <main style="margin:0 auto;padding:24px;max-width:640px;width:100%;box-sizing:border-box;">
-    <h1 style="font-size:17px;font-weight:600;margin:0 0 14px;color:${C.text};">학생 기록</h1>
-    <input id="q" type="search" placeholder="이름 또는 2-3 (학년-반)" autocomplete="off"
+    <header style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;">
+      <h1 style="font-size:17px;font-weight:600;margin:0;color:${C.text};">학생 기록</h1>
+      <button id="reload" style="padding:6px 12px;border-radius:999px;border:1px solid ${C.line};background:${C.card};color:${C.text};font-size:13px;">새로고침</button>
+    </header>
+    <input id="q" type="search" placeholder="이름, 영문 이름, ID, 학년(10)" autocomplete="off"
       style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid ${C.line};background:${C.card};color:${C.text};font-size:16px;">
-    <ul id="list" style="list-style:none;padding:0;margin:12px 0 0;"></ul>
-    <p id="src" style="font-size:12px;color:${C.dim};margin-top:14px;"></p>
+    <p id="msg" style="font-size:12px;color:${C.dim};margin:10px 0 0;"></p>
+    <ul id="list" style="list-style:none;padding:0;margin:6px 0 0;"></ul>
+    <div style="margin-top:18px;border-top:1px solid ${C.line};padding-top:14px;">
+      <div style="font-size:13px;color:${C.accent};margin-bottom:8px;">열쇠 <span id="keystate" style="color:${C.dim};"></span></div>
+      <div style="display:flex;gap:8px;">
+        <input id="keyin" type="password" placeholder="열쇠 주소 붙여넣기" autocomplete="off" style="flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid ${C.line};background:${C.card};color:${C.text};font-size:14px;">
+        <button id="keysave" style="padding:10px 14px;border-radius:10px;border:0;background:${C.accent};color:${C.bg};font-size:14px;font-weight:600;">저장</button>
+      </div>
+    </div>
   </main>`
 const q = document.getElementById('q') as HTMLInputElement
 const list = document.getElementById('list')!
-document.getElementById('src')!.textContent = '지금은 시험용 가짜 자료입니다.'
+const msg = document.getElementById('msg')!
+let roster: Student[] = []
 function show() {
-  const v = q.value.trim()
-  const m = v.match(/^(\d)\s*-\s*(\d+)$/)
-  const hits = data.students.filter(s =>
-    !v ? true : m ? s.grade === +m[1] && s.cls === +m[2] : s.name.includes(v),
-  )
-  list.replaceChildren(...hits.slice(0, 40).map(s => {
+  const v = q.value.trim().toLowerCase()
+  const hits = roster.filter(s => {
+    if (!v) return true
+    if (/^\d{1,2}$/.test(v)) return String(s.grade) === v
+    if (/^\d{3,}$/.test(v)) return s.id.startsWith(v)
+    return [s.name_ko, s.first_en, s.last_en, `${s.first_en} ${s.last_en}`].some(x => (x ?? '').toLowerCase().includes(v))
+  }).sort((a, b) => Number(a.grade ?? 0) - Number(b.grade ?? 0) || nameOf(a).localeCompare(nameOf(b)))
+  list.replaceChildren(...hits.slice(0, 60).map(s => {
     const li = document.createElement('li')
-    li.style.cssText = `padding:12px;border-bottom:1px solid ${C.line};color:${C.text};font-size:15px;display:flex;justify-content:space-between;`
-    const n = document.createElement('span'); n.textContent = s.name
-    const g = document.createElement('span'); g.textContent = `${s.grade}학년 ${s.cls}반 ${s.no}번`; g.style.color = C.dim
+    li.style.cssText = `padding:12px;border-bottom:1px solid ${C.line};color:${C.text};font-size:15px;display:flex;justify-content:space-between;gap:8px;`
+    const n = document.createElement('span'); n.textContent = nameOf(s)
+    const g = document.createElement('span'); g.textContent = `${s.grade ?? ''}학년 · ${s.id}`; g.style.color = C.dim
     li.append(n, g)
     li.addEventListener('click', () => {
-      open(s)
       ;[...list.children].forEach(c => ((c as HTMLElement).style.color = C.text))
       li.style.color = C.accent
+      open(s.id).catch(console.error)
     })
     return li
   }))
 }
+async function refresh() {
+  msg.textContent = '명단을 불러오는 중…'
+  const r = await loadRoster()
+  if (typeof r === 'string') { roster = []; msg.textContent = r.replace(/\n/g, ' '); show(); return say(r) }
+  roster = r.students
+  msg.textContent = demo() ? '열쇠가 없어 시험용 가짜 자료를 보여 줍니다.' : `재학생 ${roster.length}명`
+  show()
+}
+const keyState = () => { document.getElementById('keystate')!.textContent = api ? '· 저장됨' : '· 없음' }
+document.getElementById('keysave')!.addEventListener('click', async () => {
+  const el = document.getElementById('keyin') as HTMLInputElement
+  let v = el.value.trim()
+  const m = v.match(/[#&]g=([^&\s]+)/) // QR 주소 전체를 붙여넣어도 됨
+  if (m) v = decodeURIComponent(m[1])
+  if (!/^https:\/\/script\.google\.com\//.test(v)) { msg.textContent = '열쇠 주소가 아닙니다.'; return }
+  api = v
+  await bridge.setLocalStorage(KEY_NAME, v).catch(() => {})
+  try { localStorage.setItem(KEY_NAME, v) } catch {}
+  el.value = ''
+  keyState()
+  refresh()
+})
+document.getElementById('reload')!.addEventListener('click', () => refresh())
 q.addEventListener('input', show)
-show()
-// 시험용: 주소 끝 #s=학생id 이면 바로 연다.
-const pre = data.students.find(s => s.id === new URLSearchParams(location.hash.slice(1)).get('s'))
-if (pre) open(pre)
+keyState()
+await refresh()
+// 시험용: 주소 끝 #s=학생ID 이면 바로 연다.
+const pre = new URLSearchParams(location.hash.slice(1)).get('s')
+if (pre) await open(pre)
 else await render()

@@ -1,0 +1,130 @@
+/**
+ * 학생 기록 안경 앱 ↔ qum-sis(Firestore) 중계  (v1 · 2026-12-19)
+ * - 준킴쌤 계정으로 실행되는 웹 앱. 열쇠(k)가 맞을 때만 학생 자료를 돌려준다.
+ * - 열쇠는 스크립트 속성 G2_KEY 에만 둔다. 이 파일·저장소·채팅에는 적지 않는다.
+ * - 읽기만 한다. 볼 때마다 schools/qum/audit 에 '안경 열람' 한 줄을 남긴다.
+ * 처음 한 번: 편집기에서 setup() 실행 → 배포 → 새 배포 → 웹 앱(실행: 나, 액세스: 모든 사용자).
+ */
+const PROJECT = 'qum-sis';
+const SCHOOL = 'qum';
+const ROOT = `projects/${PROJECT}/databases/(default)/documents`;
+const BASE = `https://firestore.googleapis.com/v1/${ROOT}`;
+
+function setup() {
+  const p = PropertiesService.getScriptProperties();
+  if (!p.getProperty('G2_KEY')) {
+    const bytes = Utilities.getUuid() + Utilities.getUuid();
+    p.setProperty('G2_KEY', Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes)).replace(/=+$/, ''));
+  }
+  Logger.log('열쇠를 만들었습니다. 스크립트 속성 G2_KEY 에 있습니다.');
+}
+
+function doGet(e) {
+  const p = e.parameter || {};
+  const key = PropertiesService.getScriptProperties().getProperty('G2_KEY');
+  if (!key || !p.k || !same_(p.k, key)) return out_({ error: 'key' });
+  try {
+    if (p.a === 'list') return out_(list_());
+    if (p.a === 'student' && /^\d{1,6}$/.test(p.id || '')) return out_(student_(p.id));
+    return out_({ error: 'bad request' });
+  } catch (err) {
+    return out_({ error: String(err).slice(0, 200) });
+  }
+}
+
+function same_(a, b) { // 길이·글자를 끝까지 비교
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+function out_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ---------- Firestore ---------- */
+function fetch_(method, url, body) {
+  const res = UrlFetchApp.fetch(url, {
+    method, contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': PROJECT },
+    payload: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.getResponseCode() >= 300) throw new Error(`Firestore ${res.getResponseCode()}`);
+  return JSON.parse(res.getContentText() || '{}');
+}
+
+function val_(v) {
+  if (!v) return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('nullValue' in v) return null;
+  if ('timestampValue' in v) return v.timestampValue;
+  return null;
+}
+function pick_(fields, keys) {
+  const o = {};
+  keys.forEach(k => { o[k] = val_((fields || {})[k]); });
+  return o;
+}
+
+function query_(collection, studentId) {
+  const rows = fetch_('post', `${BASE}/schools/${SCHOOL}:runQuery`, {
+    structuredQuery: {
+      from: [{ collectionId: collection }],
+      where: { fieldFilter: { field: { fieldPath: 'studentId' }, op: 'EQUAL', value: { stringValue: String(studentId) } } },
+    },
+  });
+  return rows.filter(r => r.document).map(r => r.document.fields || {});
+}
+
+function list_() {
+  const out = [];
+  let token = '';
+  do {
+    const r = fetch_('get', `${BASE}/schools/${SCHOOL}/students?pageSize=300${token ? '&pageToken=' + token : ''}`
+      + '&mask.fieldPaths=name_ko&mask.fieldPaths=last_en&mask.fieldPaths=first_en&mask.fieldPaths=grade&mask.fieldPaths=status');
+    (r.documents || []).forEach(d => {
+      const s = pick_(d.fields, ['name_ko', 'last_en', 'first_en', 'grade', 'status']);
+      if (s.status && s.status !== 'active') return;
+      s.id = d.name.split('/').pop();
+      out.push(s);
+    });
+    token = r.nextPageToken || '';
+  } while (token);
+  return { updated: new Date().toISOString(), students: out };
+}
+
+function student_(id) {
+  const d = fetch_('get', `${BASE}/schools/${SCHOOL}/students/${id}`);
+  const s = pick_(d.fields, ['name_ko', 'last_en', 'first_en', 'grade', 'status']);
+  s.id = id;
+  const grades = query_('grades', id).map(f =>
+    pick_(f, ['termCode', 'title', 'grade', 'score', 'credit', 'weighted', 'source', 'behind', 'geniusAsOf', 'gLevel']));
+  const attendance = query_('attendance', id).map(f => pick_(f, ['date', 'termCode', 'code', 'approved', 'note']));
+  audit_(id);
+  return { updated: new Date().toISOString(), student: s, grades, attendance };
+}
+
+function audit_(id) {
+  try {
+    const by = Session.getEffectiveUser().getEmail().toLowerCase();
+    fetch_('post', `${BASE}/schools/${SCHOOL}/audit`, {
+      fields: { // qum-sis 변경 이력과 같은 모양. op=view 로 열람만 표시
+        path: { stringValue: `schools/${SCHOOL}/students/${id}` },
+        col: { stringValue: 'students' },
+        docId: { stringValue: String(id) },
+        op: { stringValue: 'view' },
+        count: { integerValue: '1' },
+        studentIds: { arrayValue: { values: [{ stringValue: String(id) }] } },
+        data: { stringValue: '안경 열람' },
+        before: { nullValue: null },
+        by: { stringValue: by },
+        role: { stringValue: 'g2-glasses' },
+        at: { timestampValue: new Date().toISOString() },
+      },
+    });
+  } catch (e) { /* 기록 실패는 열람을 막지 않음 */ }
+}

@@ -10,8 +10,13 @@
     {
       "name": "network",
       "desc": "학생 성적과 출결을 불러옵니다.",
-      "whitelist": ["https://joonkim-lab.github.io"]
+      "whitelist": [
+        "https://script.google.com",
+        "https://script.googleusercontent.com"
+      ]
     }
   ],
-  "supported_languages": ["ko"]
+  "supported_languages": [
+    "ko"
+  ]
 }

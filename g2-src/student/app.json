@@ -2,7 +2,7 @@
   "package_id": "com.joonkimlab.student",
   "edition": "202601",
   "name": "학생 기록",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "min_app_version": "2.0.0",
   "min_sdk_version": "0.0.10",
   "entrypoint": "index.html",
@@ -11,8 +11,7 @@
       "name": "network",
       "desc": "학생 성적과 출결을 불러옵니다.",
       "whitelist": [
-        "https://script.google.com",
-        "https://script.googleusercontent.com"
+        "https://g2-student-relay-324861037215.asia-northeast3.run.app"
       ]
     },
     {

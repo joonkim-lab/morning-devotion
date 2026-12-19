@@ -9,7 +9,7 @@ const PROJECT = 'qum-sis';
 const SCHOOL = 'qum';
 const ROOT = `projects/${PROJECT}/databases/(default)/documents`;
 const BASE = `https://firestore.googleapis.com/v1/${ROOT}`;
-const RELAY_URL = 'RELAY_URL_HERE'; // 클라우드 함수(relay/index.js) 주소
+const RELAY_URL = 'https://g2-student-relay-324861037215.asia-northeast3.run.app'; // 클라우드 함수(relay/index.js) 주소
 
 function setup() {
   const p = PropertiesService.getScriptProperties();

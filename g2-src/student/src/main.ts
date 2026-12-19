@@ -146,41 +146,22 @@ let api = '' // Apps Script 웹 앱 주소(열쇠 포함). QR 주소 끝 #g=... 
     if (!api) try { api = localStorage.getItem(KEY_NAME) ?? '' } catch {}
   }
 }
-// 워크스페이스 계정이 만든 주소(/a/macros/도메인/s/...)는 폰에 다른 구글 로그인이 있으면 오류 화면이 온다.
-// 누구나 열 수 있는 /macros/s/... 주소로 바꿔 쓴다.
-const norm = (u: string) => u.replace(/^https:\/\/script\.google\.com\/a\/(?:macros\/[^/]+|[^/]+\/macros)\/s\//, 'https://script.google.com/macros/s/')
+// 중계 주소: 클라우드 함수(run.app)만 받는다. 예전 Apps Script 주소가 저장돼 있으면 버린다(폰에서 안 열림).
+const RELAY_OK = /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.run\.app(\/|\?|$)/
+const norm = (u: string) => (RELAY_OK.test(u) ? u : '')
 api = norm(api)
 const demo = () => !api
 
-// fetch가 막히면 <script>(JSONP)로 한 번 더 시도한다. 실패하면 원인을 그대로 보여 준다.
-let useJsonp = false
-function jsonp(url: string): Promise<any> {
-  return new Promise((ok, no) => {
-    const cb = `g2cb${Date.now()}${Math.floor(Math.random() * 1e6)}`
-    const el = document.createElement('script')
-    const done = () => { delete (window as any)[cb]; el.remove(); clearTimeout(t) }
-    const t = setTimeout(() => { done(); no(new Error('jsonp timeout')) }, 20000)
-    ;(window as any)[cb] = (j: any) => { done(); ok(j) }
-    el.onerror = () => { done(); no(new Error('jsonp load error')) }
-    el.src = `${url}&cb=${cb}`
-    document.head.appendChild(el)
-  })
-}
-let lastErr = ''
 async function call<T>(params: string): Promise<T | string> {
   const url = `${api}${api.includes('?') ? '&' : '?'}${params}`
-  let j: any = null
-  if (!useJsonp) {
-    try {
-      const r = await fetch(url, { cache: 'no-store', redirect: 'follow', credentials: 'omit' })
-      if (!r.ok) lastErr = `fetch ${r.status}`
-      else j = await r.json()
-    } catch (e) { lastErr = `fetch: ${String(e).slice(0, 80)}` }
+  let j: any
+  try {
+    const r = await fetch(url, { cache: 'no-store', credentials: 'omit' })
+    if (!r.ok) return `불러오지 못했습니다 (${r.status}).`
+    j = await r.json()
+  } catch (e) {
+    return `불러오지 못했습니다.\n${String(e).slice(0, 80)}`
   }
-  if (!j) {
-    try { j = await jsonp(url); useJsonp = true } catch (e) { lastErr += ` / ${String(e).slice(0, 60)}` }
-  }
-  if (!j) return `불러오지 못했습니다.\n${lastErr}`
   if (j.error === 'key') return '열쇠가 맞지 않습니다.\n새 QR로 다시 열어 주세요.'
   if (j.error) return `불러오지 못했습니다.\n${j.error}`
   return j as T
@@ -398,7 +379,7 @@ document.getElementById('keysave')!.addEventListener('click', async () => {
   let v = el.value.trim()
   const m = v.match(/[#&]g=([^&\s]+)/) // QR 주소 전체를 붙여넣어도 됨
   if (m) v = decodeURIComponent(m[1])
-  if (!/^https:\/\/script\.google\.com\//.test(v)) { msg.textContent = '열쇠 주소가 아닙니다.'; return }
+  if (!RELAY_OK.test(v)) { msg.textContent = '열쇠 주소가 아닙니다. 새 QR에서 복사해 주세요.'; return }
   api = norm(v)
   await bridge.setLocalStorage(KEY_NAME, v).catch(() => {})
   try { localStorage.setItem(KEY_NAME, v) } catch {}
@@ -407,48 +388,13 @@ document.getElementById('keysave')!.addEventListener('click', async () => {
   refresh()
 })
 document.getElementById('reload')!.addEventListener('click', () => refresh())
-// 어느 주소가 막히는지 가린다. no-cors는 CORS와 상관없이 '나가기라도 했는지'만 본다.
+// 중계에 닿는지 본다(열쇠 없이 ping).
 document.getElementById('probe')!.addEventListener('click', async () => {
   const out = document.getElementById('probeout')!
   const base = api.split('?')[0]
-  const tests: [string, string, RequestInit][] = [
-    ['github.io', 'https://joonkim-lab.github.io/morning-devotion/g2student/qr.html', { mode: 'no-cors' }],
-    ['google.com', 'https://www.google.com/generate_204', { mode: 'no-cors' }],
-    ['script(no-cors)', base ? `${base}?a=ping` : 'https://script.google.com/', { mode: 'no-cors' }],
-    ['script(cors)', base ? `${base}?a=ping` : 'https://script.google.com/', { credentials: 'omit' }],
-    ['usercontent', 'https://script.googleusercontent.com/', { mode: 'no-cors' }],
-    ['firestore', 'https://firestore.googleapis.com/', { mode: 'no-cors' }],
-  ]
-  out.textContent = `origin ${location.origin}\napi ${base.replace(/\/s\/.*/, '/s/…')}\n`
-  for (const [name, url, init] of tests) {
-    try { const r = await fetch(url, { cache: 'no-store', ...init }); out.textContent += `${name}: 됨 (${r.type} ${r.status})\n` }
-    catch (e) { out.textContent += `${name}: 막힘 ${String(e).slice(0, 50)}\n` }
-  }
-  // 더 자세히: CORS가 되는 다른 주소, 넘겨주기(redirect) 없이, 스크립트 태그, XHR
-  const more: [string, () => Promise<string>][] = [
-    ['cors github api', async () => { const r = await fetch('https://api.github.com/zen', { cache: 'no-store' }); return `${r.status}` }],
-    ['cors raw.github', async () => { const r = await fetch('https://raw.githubusercontent.com/joonkim-lab/morning-devotion/main/README.md', { cache: 'no-store' }); return `${r.status}` }],
-    ['cors firestore', async () => { const r = await fetch('https://firestore.googleapis.com/v1/projects/qum-sis/databases/(default)/documents/x/y', { cache: 'no-store' }); return `${r.status}` }],
-    ['script manual', async () => { const r = await fetch(`${base}?a=ping`, { redirect: 'manual', credentials: 'omit' }); return `${r.type} ${r.status}` }],
-    ['script xhr', () => new Promise(ok => { const x = new XMLHttpRequest(); x.open('GET', `${base}?a=ping`); x.onload = () => ok(`${x.status} ${x.responseText.slice(0, 20)}`); x.onerror = () => ok('error'); x.send() })],
-    ['script tag', () => new Promise(ok => { const cb = `p${Date.now()}`; (window as any)[cb] = (j: any) => ok(`됨 ${JSON.stringify(j).slice(0, 20)}`)
-      const el = document.createElement('script'); el.onerror = () => ok('load error'); el.src = `${base}?a=ping&cb=${cb}`; document.head.appendChild(el); setTimeout(() => ok('timeout'), 15000) })],
-  ]
-  more.push(
-    ['script 첫 응답', async () => { try { await fetch(`${base}?a=ping`, { mode: 'no-cors', redirect: 'error' }); return '바로 응답(넘겨주기 없음)' } catch { return '넘겨주기(정상)' } }],
-    ['cors usercontent', async () => { const r = await fetch('https://script.googleusercontent.com/', { cache: 'no-store' }); return `${r.status}` }],
-    ['cors googleapis', async () => { const r = await fetch('https://www.googleapis.com/discovery/v1/apis?fields=kind', { cache: 'no-store' }); return `${r.status}` }],
-    ['script post', async () => { const r = await fetch(base, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain' }, body: '{}' }); return `${r.status}` }],
-  )
-  for (const [name, run] of more) {
-    try { out.textContent += `${name}: ${await run()}\n` } catch (e) { out.textContent += `${name}: 막힘 ${String(e).slice(0, 40)}\n` }
-  }
-  out.textContent += `UA ${navigator.userAgent.slice(0, 140)}\n`
-  // 구글이 실제로 무엇을 돌려주는지 눈으로 본다.
-  const fr = document.createElement('iframe')
-  fr.src = `${base}?a=ping`
-  fr.style.cssText = 'width:100%;height:150px;background:#fff;border:1px solid #555;margin-top:8px;'
-  out.after(fr)
+  out.textContent = `중계 ${base.replace(/^https:\/\//, '').slice(0, 40)}\n`
+  try { const r = await fetch(`${base}?a=ping`, { cache: 'no-store', credentials: 'omit' }); out.textContent += `ping: ${r.status} ${(await r.text()).slice(0, 30)}\n` }
+  catch (e) { out.textContent += `ping: 막힘 ${String(e).slice(0, 60)}\n` }
 })
 q.addEventListener('input', show)
 keyState()

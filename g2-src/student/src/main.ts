@@ -148,7 +148,7 @@ let api = '' // Apps Script 웹 앱 주소(열쇠 포함). QR 주소 끝 #g=... 
 }
 // 워크스페이스 계정이 만든 주소(/a/macros/도메인/s/...)는 폰에 다른 구글 로그인이 있으면 오류 화면이 온다.
 // 누구나 열 수 있는 /macros/s/... 주소로 바꿔 쓴다.
-const norm = (u: string) => u.replace(/^https:\/\/script\.google\.com\/a\/macros\/[^/]+\/s\//, 'https://script.google.com/macros/s/')
+const norm = (u: string) => u.replace(/^https:\/\/script\.google\.com\/a\/(?:macros\/[^/]+|[^/]+\/macros)\/s\//, 'https://script.google.com/macros/s/')
 api = norm(api)
 const demo = () => !api
 

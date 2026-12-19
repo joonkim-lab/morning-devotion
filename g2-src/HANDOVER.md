@@ -34,6 +34,18 @@
 - 잠금 건 메모는 건너뜀. 내용이 안 바뀌면 push하지 않음
 - 안경: 첫 화면은 제목 목록, 누르면 다음 메모, 위아래로 밀면 한 쪽씩
 
+### 학생 기록 (설치 중 — 2026-12-20, 폰 연결 확인 전)
+- 교장용. 학생 한 명의 성적·출결을 안경으로 봄. 소스 `g2-src/student/`, 배포 `g2student/`, 패키지 `com.joonkimlab.student`
+- 자료: qum-sis(Firebase `qum-sis`, Firestore `schools/qum`의 students·grades·attendance). **학생 자료와 열쇠는 이 저장소에 넣지 않는다**
+- 중계: Cloud Run 함수 `g2-student-relay`(qum-sis 프로젝트, asia-northeast3, Node 22, 진입점 `relay`). 소스 `g2-src/student/relay/`. 고칠 때는 클라우드 콘솔 → Cloud Run → 서비스 → 소스 → 「소스 수정」에 붙여넣고 「저장 및 재배포」
+  - `?a=ping` → `{ok, db}`. db가 `ok`면 함수가 Firestore를 읽을 수 있음
+  - 읽기 전용. 학생을 열 때마다 `schools/qum/audit`에 `op=view`, `by=g2-relay` 기록
+  - 말로 묻기: 안경 마이크 소리를 함수가 Speech-to-Text로 글자로 바꿈
+- 열쇠: Apps Script 프로젝트(스크립트 속성 `G2_KEY`, `gas/Code.gs`)가 갖고 있음. Firestore `g2relay/config.keyHash`에는 지문(sha256)만 둠. `qrLink`를 실행하면 실행 로그에 QR 페이지 주소가 나옴 → 아이폰 카메라로 QR → 「열쇠 주소 복사」 → 앱의 「열쇠 주소 붙여넣기」 칸에 저장. 열쇠 바꾸기는 `rotateKey` 뒤 `qrLink`. **QR이 곧 열쇠**
+- 처음에는 Apps Script 웹 앱을 중계로 썼으나 폰(Even 앱 웹뷰)에서 `script.google.com`이 열리지 않아 Cloud Run으로 옮김(원인은 확인하지 못함). 옛 웹 앱 배포는 아직 남아 있음
+- 안경: 누르고 말하기(「하원이 요즘 출결 어때」→ 최근 2주 출결, 「성적」→ 이번 학기, 「완료 성적」→ 학기별 등급), 밀면 쪽 넘김, 두 번 누르면 닫기. 폰 화면에서 이름 검색으로도 열림
+- 열쇠가 없으면 가짜 자료(김하늘·이도윤·정하원)로 동작
+
 ## 3. 남은 일
 
 1. ~~메모 앱 설치~~ 완료(2026-12-19). 참고로 설치 명령은 아래와 같고, 맥미니 화면 앞에서 실행해야 함(메모 앱 허락 창 때문에 `ssh`로는 안 됨)

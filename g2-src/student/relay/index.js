@@ -42,8 +42,8 @@ let keyHash = { value: '', at: 0 };
 async function keyOk(k) {
   if (!k || k.length > 200) return false;
   if (Date.now() - keyHash.at > 60000) {
-    const d = await api('GET', `${BASE}/g2relay/config`).catch(() => ({}));
-    keyHash = { value: val((d.fields || {}).keyHash) || '', at: Date.now() };
+    const d = await api('GET', `${BASE}/g2relay/config`).catch(e => ({ err: String(e.message || e) }));
+    keyHash = { value: val((d.fields || {}).keyHash) || '', at: Date.now(), err: d.err || '' };
   }
   if (!keyHash.value) return false;
   const a = Buffer.from(crypto.createHash('sha256').update(k).digest('base64url'));
@@ -126,7 +126,11 @@ functions.http('relay', async (req, res) => {
   }
   try {
     const q = req.query || {};
-    if (q.a === 'ping') return res.json({ ok: true });
+    if (q.a === 'ping') {
+      // db: 함수가 Firestore를 읽을 수 있는지(열쇠 없이 확인용). 자료는 내보내지 않는다.
+      await keyOk('ping');
+      return res.json({ ok: true, db: keyHash.err ? keyHash.err : keyHash.value ? 'ok' : 'no key' });
+    }
     let body = {};
     if (req.method === 'POST') {
       const raw = typeof req.body === 'string' ? req.body : Buffer.isBuffer(req.body) ? req.body.toString('utf8') : null;

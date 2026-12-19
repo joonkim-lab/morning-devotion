@@ -424,6 +424,19 @@ document.getElementById('probe')!.addEventListener('click', async () => {
     try { const r = await fetch(url, { cache: 'no-store', ...init }); out.textContent += `${name}: 됨 (${r.type} ${r.status})\n` }
     catch (e) { out.textContent += `${name}: 막힘 ${String(e).slice(0, 50)}\n` }
   }
+  // 더 자세히: CORS가 되는 다른 주소, 넘겨주기(redirect) 없이, 스크립트 태그, XHR
+  const more: [string, () => Promise<string>][] = [
+    ['cors github api', async () => { const r = await fetch('https://api.github.com/zen', { cache: 'no-store' }); return `${r.status}` }],
+    ['cors raw.github', async () => { const r = await fetch('https://raw.githubusercontent.com/joonkim-lab/morning-devotion/main/README.md', { cache: 'no-store' }); return `${r.status}` }],
+    ['cors firestore', async () => { const r = await fetch('https://firestore.googleapis.com/v1/projects/qum-sis/databases/(default)/documents/x/y', { cache: 'no-store' }); return `${r.status}` }],
+    ['script manual', async () => { const r = await fetch(`${base}?a=ping`, { redirect: 'manual', credentials: 'omit' }); return `${r.type} ${r.status}` }],
+    ['script xhr', () => new Promise(ok => { const x = new XMLHttpRequest(); x.open('GET', `${base}?a=ping`); x.onload = () => ok(`${x.status} ${x.responseText.slice(0, 20)}`); x.onerror = () => ok('error'); x.send() })],
+    ['script tag', () => new Promise(ok => { const cb = `p${Date.now()}`; (window as any)[cb] = (j: any) => ok(`됨 ${JSON.stringify(j).slice(0, 20)}`)
+      const el = document.createElement('script'); el.onerror = () => ok('load error'); el.src = `${base}?a=ping&cb=${cb}`; document.head.appendChild(el); setTimeout(() => ok('timeout'), 15000) })],
+  ]
+  for (const [name, run] of more) {
+    try { out.textContent += `${name}: ${await run()}\n` } catch (e) { out.textContent += `${name}: 막힘 ${String(e).slice(0, 40)}\n` }
+  }
 })
 q.addEventListener('input', show)
 keyState()

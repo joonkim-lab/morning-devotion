@@ -8,6 +8,7 @@ import {
 import { paginateLines } from './paginate'
 import type { Student, Grade, Att, Record, Roster } from './types'
 import { SAMPLE_ROSTER, SAMPLE_RECORDS } from './sample'
+import manifest from '../app.json'
 
 // 교장용 학생 기록: 안경을 누르고 「하원이 요즘 출결 어때?」처럼 말하거나 폰에서 학생을 고르면
 // 안경에 요약 · 최근 2주 출결 · 이번 학기 성적 · 학기 출결을 보여 준다.
@@ -339,7 +340,7 @@ document.body.style.background = C.bg
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   <main style="margin:0 auto;padding:24px;max-width:640px;width:100%;box-sizing:border-box;">
     <header style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;">
-      <h1 style="font-size:17px;font-weight:600;margin:0;color:${C.text};">학생 기록</h1>
+      <h1 style="font-size:17px;font-weight:600;margin:0;color:${C.text};">학생 기록 <span style="font-size:12px;font-weight:400;color:${C.dim};">v${manifest.version}</span></h1>
       <button id="reload" style="padding:6px 12px;border-radius:999px;border:1px solid ${C.line};background:${C.card};color:${C.text};font-size:13px;">새로고침</button>
     </header>
     <input id="q" type="search" placeholder="이름, 영문 이름, ID, 학년(10)" autocomplete="off"

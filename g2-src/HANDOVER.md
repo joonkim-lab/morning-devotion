@@ -34,10 +34,10 @@
 - 잠금 건 메모는 건너뜀. 내용이 안 바뀌면 push하지 않음
 - 안경: 첫 화면은 제목 목록, 누르면 다음 메모, 위아래로 밀면 한 쪽씩
 
-### 학생 기록 (설치 중 — 2026-12-20, 폰 연결 확인 전)
+### 학생 기록 (가동 중 — 2026-12-20 폰·안경·말로 묻기 확인, v0.2.0)
 - 교장용. 학생 한 명의 성적·출결을 안경으로 봄. 소스 `g2-src/student/`, 배포 `g2student/`, 패키지 `com.joonkimlab.student`
 - 자료: qum-sis(Firebase `qum-sis`, Firestore `schools/qum`의 students·grades·attendance). **학생 자료와 열쇠는 이 저장소에 넣지 않는다**
-- 중계: Cloud Run 함수 `g2-student-relay`(qum-sis 프로젝트, asia-northeast3, Node 22, 진입점 `relay`). 소스 `g2-src/student/relay/`. 고칠 때는 클라우드 콘솔 → Cloud Run → 서비스 → 소스 → 「소스 수정」에 붙여넣고 「저장 및 재배포」
+- 중계: Cloud Run 함수 `g2-student-relay`(qum-sis 프로젝트, asia-northeast3, Node 22, 진입점 `relay`). 실행 계정(기본 컴퓨팅 서비스 계정)에 Cloud Datastore 사용자 역할을 넣어 둠. 소스 `g2-src/student/relay/`. 고칠 때는 클라우드 콘솔 → Cloud Run → 서비스 → 소스 → 「소스 수정」에 붙여넣고 「저장 및 재배포」
   - `?a=ping` → `{ok, db}`. db가 `ok`면 함수가 Firestore를 읽을 수 있음
   - 읽기 전용. 학생을 열 때마다 `schools/qum/audit`에 `op=view`, `by=g2-relay` 기록
   - 말로 묻기: 안경 마이크 소리를 함수가 Speech-to-Text로 글자로 바꿈

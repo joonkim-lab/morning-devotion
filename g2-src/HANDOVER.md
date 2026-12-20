@@ -42,7 +42,7 @@
   - 읽기 전용. 학생을 열 때마다 `schools/qum/audit`에 `op=view`, `by=g2-relay` 기록
   - 말로 묻기: 안경 마이크 소리를 함수가 Speech-to-Text로 글자로 바꿈
 - 열쇠: Apps Script 프로젝트(스크립트 속성 `G2_KEY`, `gas/Code.gs`)가 갖고 있음. Firestore `g2relay/config.keyHash`에는 지문(sha256)만 둠. `qrLink`를 실행하면 실행 로그에 QR 페이지 주소가 나옴 → 아이폰 카메라로 QR → 「열쇠 주소 복사」 → 앱의 「열쇠 주소 붙여넣기」 칸에 저장. 열쇠 바꾸기는 `rotateKey` 뒤 `qrLink`. **QR이 곧 열쇠**
-- 처음에는 Apps Script 웹 앱을 중계로 썼으나 폰(Even 앱 웹뷰)에서 `script.google.com`이 열리지 않아 Cloud Run으로 옮김(원인은 확인하지 못함). 옛 웹 앱 배포는 아직 남아 있음
+- 처음에는 Apps Script 웹 앱을 중계로 썼으나 폰(Even 앱 웹뷰)에서 `script.google.com`이 열리지 않아 Cloud Run으로 옮김(원인은 확인하지 못함). 옛 웹 앱 배포는 2026-12-20 보관 처리함(주소 닫힘). Apps Script 프로젝트는 열쇠 보관·`qrLink`용으로 남김
 - 안경: 누르고 말하기(「하원이 요즘 출결 어때」→ 최근 2주 출결, 「성적」→ 이번 학기, 「완료 성적」→ 학기별 등급), 밀면 쪽 넘김, 두 번 누르면 닫기. 폰 화면에서 이름 검색으로도 열림
 - 열쇠가 없으면 가짜 자료(김하늘·이도윤·정하원)로 동작
 

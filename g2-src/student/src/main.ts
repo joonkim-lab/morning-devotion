@@ -3,9 +3,10 @@ import {
   TextContainerProperty,
   CreateStartUpPageContainer,
   TextContainerUpgrade,
+  RebuildPageContainer,
   OsEventTypeList,
 } from '@evenrealities/even_hub_sdk'
-import { paginateLines } from './paginate'
+import { measureTextWrap } from '@evenrealities/pretext'
 import type { Student, Grade, Att, Record, Roster } from './types'
 import { SAMPLE_ROSTER, SAMPLE_RECORDS } from './sample'
 import manifest from '../app.json'
@@ -14,9 +15,9 @@ import manifest from '../app.json'
 // 안경에 요약 · 최근 2주 출결 · 이번 학기 성적 · 학기 출결을 보여 준다.
 // 자료는 qum-sis(Firestore)를 Apps Script 중계(gas/Code.gs)로 읽는다. 열쇠가 없으면 가짜 자료.
 const KEY_NAME = 'g2student'
-const BOX = { width: 576 - 8, height: 224 - 8 }
-
-interface Page { label: string; text: string; section: number }
+type Cell = [string, string]
+interface Table { cells: Cell[]; widths: [number, number, number]; cols: string[] }
+interface Page { label: string; text: string; section: number; table?: Table }
 
 // ── 계산 ──
 const PTS: { [k: string]: number } = { A: 4, B: 3, C: 2, D: 1, F: 0 }
@@ -38,8 +39,20 @@ const status = (b?: number | null) => (b == null ? '' : b <= 4 ? '' : b <= 10 ? 
 
 const DAY = 86400000
 const ymd = (t: number) => new Date(t + 9 * 3600000).toISOString().slice(0, 10) // 한국 날짜
-const SEC = { summary: 0, recent: 1, grades: 2, done: 3, term: 4 }
+const SEC = { summary: 2, recent: 1, grades: 2, done: 3, term: 4 } // 요약을 따로 두지 않고 성적 쪽을 첫 화면으로
 
+// 한 칸에 한 줄만 들어가게 자른다.
+function fit(text: string, width: number) {
+  let t = clean(text)
+  if (measureTextWrap(t, width).lineCount <= 1) return t
+  while (t.length > 1 && measureTextWrap(t + '..', width).lineCount > 1) t = t.slice(0, -1)
+  return t.trimEnd() + '..'
+}
+const ROWS = 6 // 아래 표 한 쪽의 줄 수
+const W_GRADE: [number, number, number] = [304, 120, 152] // 과목 | 점수 | 등급
+const W_ATT: [number, number, number] = [110, 170, 296] // 날짜 | 구분 | 메모
+
+// 준킴쌤 손그림(2026-12-22)대로: 위에는 네 칸 표(EA·ET·UA·UT), 아래에는 세 칸 표(과목 | 점수 | 등급).
 function buildPages(r: Record): Page[] {
   const s = r.student
   const grades = r.grades.filter(g => g.termCode)
@@ -48,72 +61,48 @@ function buildPages(r: Record): Page[] {
   const now = terms[0] ?? ''
   const cur = grades.filter(g => g.termCode === now).sort((a, b) => (a.title ?? '').localeCompare(b.title ?? ''))
   const curAtt = att.filter(a => a.termCode === now)
-  const cnt = (c: string) => curAtt.filter(a => finalCode(a) === c).length
-  const cum = gpa(grades)
-  const scored = cur.filter(g => typeof g.score === 'number')
-  const avg = scored.length ? scored.reduce((a, g) => a + (g.score as number), 0) / scored.length : null
-  const behind = cur.filter(g => (g.behind ?? 0) > 4)
+  const who = `${nameOf(s)}${s.grade ? ` ${s.grade}학년` : ''}`
+  const counts = (list: Att[]): Cell[] => (['e.a', 'e.t', 'u.a', 'u.t'] as const).map(c =>
+    [c.replace('.', '').toUpperCase(), String(list.filter(a => finalCode(a) === c).length)] as Cell)
+  const pct = (g: Grade) => (typeof g.score === 'number' ? `${Math.round(g.score)}%` : '')
+  const attRows = (list: Att[]) => list.map(a => [md(a.date), ATT[finalCode(a)] ?? a.code, a.note ?? ''])
 
-  const who = `${nameOf(s)}${s.grade ? ` · ${s.grade}학년` : ''}`
-  const summary = [
-    `${nameOf(s)}  (${s.id})${s.grade ? `  ${s.grade}학년` : ''}`,
-    `${termLabel(now)} · ${cur.length}과목${avg != null ? ` · 평균 ${avg.toFixed(1)}` : ''}`,
-    cum != null ? `누적 GPA ${cum.toFixed(2)}` : '누적 GPA 없음',
-    behind.length ? `밀린 과목 ${behind.length}  ${behind.map(g => clean(g.title)).join(', ')}` : '밀린 과목 없음',
-    `출결  무단 결석 ${cnt('u.a')} · 지각 ${cnt('u.t')}`,
-    `      인정 결석 ${cnt('e.a')} · 지각 ${cnt('e.t')}`,
-    att[0] ? `최근  ${md(att[0].date)} ${ATT[finalCode(att[0])] ?? att[0].code}` : '최근  출결 기록 없음',
-  ].join('\n')
+  const pages: Page[] = []
+  const add = (section: number, title: string, cells: Cell[], rows: string[][], widths: [number, number, number], empty: string) => {
+    const all = rows.length ? rows : [[empty, '', '']]
+    const n = Math.ceil(all.length / ROWS)
+    for (let j = 0; j < n; j++) {
+      const part = all.slice(j * ROWS, (j + 1) * ROWS)
+      const one = rows.length ? widths : ([576, 0, 0] as [number, number, number])
+      pages.push({
+        label: `${who} · ${title}${n > 1 ? ` ${j + 1}/${n}` : ''}`, section, text: '',
+        table: { cells, widths: one, cols: [0, 1, 2].map(c => part.map(row => (one[c] ? fit(row[c] ?? '', one[c] - 12) : '')).join('\n')) },
+      })
+    }
+  }
 
-  const scores = cur.map(g => {
-    const sc = typeof g.score === 'number' ? `${Math.round(g.score)}%` : ''
-    return `${clean(g.title)}  ${[sc, g.grade].filter(Boolean).join(' ')}${status(g.behind)}`
-  }).join('\n')
-
-  const attText = [
-    `${termLabel(now)}  무단 ${cnt('u.a') + cnt('u.t')} · 인정 ${cnt('e.a') + cnt('e.t')}`,
-    ...curAtt.map(a => `${md(a.date)}  ${ATT[finalCode(a)] ?? a.code}${a.note ? `  ${clean(a.note)}` : ''}`),
-  ].join('\n')
-
-  // 완료 성적: 등급(A~F)이 매겨진 과목, 최근 학기부터
-  const done = grades.filter(g => g.grade && /^[A-F]/.test(g.grade))
-  const doneTerms = [...new Set(done.map(g => g.termCode!))].sort((a, b) => termKey(b) - termKey(a))
-  const doneText = done.length
-    ? [
-        `누적 GPA ${cum != null ? cum.toFixed(2) : '-'} · 이수 ${done.reduce((a, g) => a + (g.credit ?? 0), 0)}학점`,
-        ...doneTerms.flatMap(tc => {
-          const rows = done.filter(g => g.termCode === tc)
-          const tg = gpa(rows)
-          return [`[${termLabel(tc)}]${tg != null ? `  GPA ${tg.toFixed(2)}` : ''}`,
-            ...rows.map(g => `${clean(g.title)}  ${g.grade}${typeof g.score === 'number' ? `  ${Math.round(g.score)}%` : ''}`)]
-        }),
-      ].join('\n')
-    : '완료된 과목 성적이 아직 없습니다.'
+  add(SEC.grades, `성적 ${termLabel(now)}`, counts(curAtt),
+    cur.map(g => [`${clean(g.title)}${status(g.behind)}`, pct(g), g.grade ?? '']), W_GRADE, '이번 학기 성적이 없습니다.')
 
   const today = ymd(Date.now()), from = ymd(Date.now() - 13 * DAY)
   const two = att.filter(a => a.date >= from && a.date <= today)
-  const c2 = (c: string) => two.filter(a => finalCode(a) === c).length
-  const recentText = two.length
-    ? [
-        `${md(from)} ~ ${md(today)}  예외 ${two.length}건`,
-        `무단 결석 ${c2('u.a')} · 무단 지각 ${c2('u.t')}`,
-        `인정 결석 ${c2('e.a')} · 인정 지각 ${c2('e.t')}`,
-        ...two.map(a => `${md(a.date)}  ${ATT[finalCode(a)] ?? a.code}${a.note ? `  ${clean(a.note)}` : ''}`),
-      ].join('\n')
-    : `${md(from)} ~ ${md(today)}\n결석·지각 기록이 없습니다.\n(출결은 예외만 기록하므로 모두 출석입니다.)`
+  add(SEC.recent, `최근 2주 출결 ${md(from)}~${md(today)}`, counts(two), attRows(two), W_ATT, '결석·지각 없음 (모두 출석)')
 
-  const sections: [string, string][] = [
-    ['요약', summary],
-    ['최근 2주 출결', recentText],
-    [`성적 ${termLabel(now)}`, scores || '이번 학기 성적이 없습니다.'],
-    ['완료 성적', doneText],
-    ['학기 출결', curAtt.length ? attText : `${termLabel(now)} 출결 예외 없음`],
-  ]
-  const pages: Page[] = []
-  sections.forEach(([title, body], si) => {
-    const chunks = paginateLines(body, BOX)
-    chunks.forEach((t, j) => pages.push({ label: `${who} · ${title}${chunks.length > 1 ? ` ${j + 1}/${chunks.length}` : ''}`, text: t, section: si }))
-  })
+  // 완료 성적: 등급(A~F)이 매겨진 과목, 최근 학기부터 한 학기씩
+  const done = grades.filter(g => g.grade && /^[A-F]/.test(g.grade))
+  const cum = gpa(grades)
+  const credits = done.reduce((a, g) => a + (g.credit ?? 0), 0)
+  const doneTerms = [...new Set(done.map(g => g.termCode!))].sort((a, b) => termKey(b) - termKey(a))
+  if (!doneTerms.length) add(SEC.done, '완료 성적', [['누적 GPA', '-'], ['이수 학점', '0'], ['학기 GPA', '-'], ['과목', '0']], [], W_GRADE, '완료된 과목 성적이 아직 없습니다.')
+  for (const tc of doneTerms) {
+    const rows = done.filter(g => g.termCode === tc)
+    const tg = gpa(rows)
+    add(SEC.done, `완료 ${termLabel(tc)}`,
+      [['누적 GPA', cum != null ? cum.toFixed(2) : '-'], ['이수 학점', String(credits)], ['학기 GPA', tg != null ? tg.toFixed(2) : '-'], ['과목', String(rows.length)]],
+      rows.map(g => [g.title ?? '', pct(g), g.grade ?? '']), W_GRADE, '')
+  }
+
+  add(SEC.term, `학기 출결 ${termLabel(now)}`, counts(curAtt), attRows(curAtt), W_ATT, '결석·지각 없음 (모두 출석)')
   return pages
 }
 
@@ -173,26 +162,48 @@ const loadRecord = async (id: string): Promise<Record | string> =>
 // ── 안경 ──
 let pages: Page[] = [{ label: '학생 기록', text: '불러오는 중입니다…', section: -1 }]
 let current = 0
-const mk = (id: number, name: string, y: number, h: number, content: string, cap: 0 | 1) =>
-  new TextContainerProperty({
-    xPosition: 0, yPosition: y, width: 576, height: h, borderWidth: 0, borderColor: 5,
-    paddingLength: 4, containerID: id, containerName: name, content, isEventCapture: cap,
-  })
-await bridge.createStartUpPageContainer(
-  new CreateStartUpPageContainer({
-    containerTotalNum: 3,
-    textObject: [mk(1, 'head', 0, 30, pages[0].label, 0), mk(2, 'body', 32, 224, pages[0].text, 1), mk(3, 'foot', 258, 30, '', 0)],
-  }),
-)
+let mode: 'view' | 'choose' = 'view'
+let listening = false
+type Box = { id: number; name: string; x: number; y: number; w: number; h: number; border: number; content: string; cap: 0 | 1; pad?: number }
+const tc = (b: Box) => new TextContainerProperty({
+  xPosition: b.x, yPosition: b.y, width: b.w, height: b.h, borderWidth: b.border, borderColor: 5,
+  paddingLength: b.pad ?? 4, containerID: b.id, containerName: b.name, content: b.content, isEventCapture: b.cap,
+})
+// 글 화면: 머리 · 본문 · 꼬리. 표 화면: 머리 · 위 네 칸 · 아래 세 칸(테두리 있음).
+function layout(p: Page): { key: string; boxes: Box[] } {
+  if (!p.table) {
+    const foot = mode === 'choose' ? '밀어서 고르고 누르면 열기' : listening ? '듣는 중…  다시 누르면 끝' : pages.length > 1 ? `${current + 1} / ${pages.length}  ·  밀면 넘김  ·  누르고 말하기` : '누르고 말하기'
+    return { key: 'text', boxes: [
+      { id: 1, name: 'head', x: 0, y: 0, w: 576, h: 30, border: 0, content: p.label, cap: 0 },
+      { id: 2, name: 'body', x: 0, y: 32, w: 576, h: 224, border: 0, content: p.text, cap: 1 },
+      { id: 3, name: 'foot', x: 0, y: 258, w: 576, h: 30, border: 0, content: foot, cap: 0 },
+    ] }
+  }
+  const t = p.table
+  // 머리 칸이 밀기를 받는다. 글이 칸보다 크면 첫 밀기가 칸 안 스크롤에 먹히므로 여백을 줄여 딱 맞춘다.
+  const boxes: Box[] = [{ id: 1, name: 'head', x: 0, y: 0, w: 576, h: 30, border: 0, content: p.label, cap: 1, pad: 1 }]
+  t.cells.forEach((c, i) => boxes.push({ id: 2 + i, name: `cell${i}`, x: i * 144, y: 30, w: 144, h: 64, border: 1, content: `${c[0]}\n${c[1]}`, cap: 0 }))
+  let x = 0
+  t.widths.forEach((w, i) => { if (w) boxes.push({ id: 6 + i, name: `col${i}`, x, y: 96, w, h: 192, border: 1, content: t.cols[i], cap: 0 }); x += w })
+  return { key: `table:${t.widths.join(',')}`, boxes }
+}
+const first = layout(pages[0])
+await bridge.createStartUpPageContainer(new CreateStartUpPageContainer({ containerTotalNum: first.boxes.length, textObject: first.boxes.map(tc) }))
+let shownKey = first.key
+let shown = new Map(first.boxes.map(b => [b.id, b.content]))
 let rendering: Promise<unknown> = Promise.resolve()
 function render() {
-  const p = pages[current]
-  const foot = mode === 'choose' ? '밀어서 고르고 누르면 열기' : listening ? '듣는 중…  다시 누르면 끝' : pages.length > 1 ? `${current + 1} / ${pages.length}  ·  밀면 넘김  ·  누르고 말하기` : '누르고 말하기'
+  const { key, boxes } = layout(pages[current])
   rendering = rendering.then(async () => {
-    await bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: 1, containerName: 'head', content: p.label }))
-    await bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: 2, containerName: 'body', content: p.text }))
-    await bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: 3, containerName: 'foot', content: foot }))
-  })
+    if (key !== shownKey) { // 칸 배치가 달라지면 화면을 새로 짠다
+      await bridge.rebuildPageContainer(new RebuildPageContainer({ containerTotalNum: boxes.length, textObject: boxes.map(tc) }))
+    } else {
+      for (const b of boxes) if (shown.get(b.id) !== b.content)
+        await bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: b.id, containerName: b.name, content: b.content }))
+    }
+    shownKey = key
+    shown = new Map(boxes.map(b => [b.id, b.content]))
+  }).catch(console.error)
   return rendering
 }
 function go(i: number) { if (i < 0 || i >= pages.length || i === current) return; current = i; render().catch(console.error) }
@@ -208,8 +219,6 @@ async function open(id: string, section = SEC.summary) {
 }
 
 // ── 말로 묻기 ──
-let mode: 'view' | 'choose' = 'view'
-let listening = false
 let chunks: Uint8Array[] = []
 let stopTimer = 0
 let choices: { s: Student; section: number }[] = []

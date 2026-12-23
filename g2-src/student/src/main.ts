@@ -81,8 +81,25 @@ function buildPages(r: Record): Page[] {
     }
   }
 
-  add(SEC.grades, `성적 ${termLabel(now)}`, counts(curAtt),
-    cur.map(g => [`${clean(g.title)}${status(g.behind)}`, pct(g), g.grade ?? '']), W_GRADE, '이번 학기 성적이 없습니다.')
+  // 성적: 미리 수업을 위에, APEX를 아래에(준킴쌤 2026-12-23). qum-sis 성적의 source 로 가른다.
+  const MIRI = ['국어', '수학', '영어', '사회', '도덕', '한국사', '과학']
+  const miriName = (g: Grade) => clean(g.title).split('·').pop()!.trim()
+  const kind = (g: Grade) => (g.source === 'miri' ? 0 : g.source === 'apex' || !g.source ? 1 : 2)
+  const groups: [string, string[][]][] = [
+    ['[ 미리 수업 ]', cur.filter(g => kind(g) === 0).sort((a, b) => MIRI.indexOf(miriName(a)) - MIRI.indexOf(miriName(b)))
+      .map(g => [miriName(g), pct(g), g.grade === 'IP' ? '' : g.grade ?? ''])],
+    ['[ APEX ]', cur.filter(g => kind(g) === 1).map(g => [`${clean(g.title)}${status(g.behind)}`, pct(g), g.grade === 'IP' ? '' : g.grade ?? ''])],
+    ['[ 그 밖 ]', cur.filter(g => kind(g) === 2).map(g => [`${clean(g.title)}${status(g.behind)}`, pct(g), g.grade === 'IP' ? '' : g.grade ?? ''])],
+  ]
+  const gradeRows: string[][] = []
+  for (const [name, rows] of groups) {
+    if (!rows.length) continue
+    // 한 묶음이 쪽 사이에서 갈리지 않게, 남은 줄에 다 안 들어가면 다음 쪽에서 시작한다.
+    const left = ROWS - (gradeRows.length % ROWS)
+    if (left < ROWS && rows.length + 1 > left && rows.length + 1 <= ROWS) for (let i = 0; i < left; i++) gradeRows.push(['', '', ''])
+    gradeRows.push([name, '', ''], ...rows)
+  }
+  add(SEC.grades, `성적 ${termLabel(now)}`, counts(curAtt), gradeRows, W_GRADE, '이번 학기 성적이 없습니다.')
 
   const today = ymd(Date.now()), from = ymd(Date.now() - 13 * DAY)
   const two = att.filter(a => a.date >= from && a.date <= today)

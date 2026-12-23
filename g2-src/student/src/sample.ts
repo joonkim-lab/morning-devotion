@@ -19,7 +19,7 @@ export const SAMPLE_RECORDS: { [id: string]: Record } = {
     grades: [
       g('2026F', 'English 10', '', 91, 0.5, 'apex', 0), g('2026F', 'Geometry', '', 78, 0.5, 'apex', 7),
       g('2026F', 'Biology', '', 84, 0.5, 'apex', 2), g('2026F', 'World History', '', 88, 0.5, 'apex', 12),
-      g('2026F', '국어', '', 92, 0.5, 'miri'), g('2026F', 'Bible', 'A', null, 0.25, 'elective'),
+      g('2026F', 'Korean · 국어', 'IP', 72, 0, 'miri'), g('2026F', 'Math · 수학', 'IP', 58, 0, 'miri'), g('2026F', 'Science · 과학', 'IP', 64, 0, 'miri'), g('2026F', 'Bible', 'A', null, 0.25, 'elective'),
       g('2026S', 'English 9', 'A', 93, 0.5), g('2026S', 'Algebra I', 'B', 84, 0.5), g('2026S', 'Physical Science', 'B', 86, 0.5),
     ],
     attendance: [

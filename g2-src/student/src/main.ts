@@ -48,7 +48,7 @@ function fit(text: string, width: number) {
   while (t.length > 1 && measureTextWrap(t + '..', width).lineCount > 1) t = t.slice(0, -1)
   return t.trimEnd() + '..'
 }
-const ROWS = 6 // 아래 표 한 쪽의 줄 수
+const ROWS = 7 // 아래 표 한 쪽의 줄 수
 const W_GRADE: [number, number, number] = [304, 120, 152] // 과목 | 점수 | 등급
 const W_ATT: [number, number, number] = [110, 170, 296] // 날짜 | 구분 | 메모
 
@@ -75,8 +75,8 @@ function buildPages(r: Record): Page[] {
       const part = all.slice(j * ROWS, (j + 1) * ROWS)
       const one = rows.length ? widths : ([576, 0, 0] as [number, number, number])
       pages.push({
-        label: `${who} · ${title}${n > 1 ? ` ${j + 1}/${n}` : ''}`, section, text: '',
-        table: { cells, widths: one, cols: [0, 1, 2].map(c => part.map(row => (one[c] ? fit(row[c] ?? '', one[c] - 12) : '')).join('\n')) },
+        label: `${who} · ${title}${n > 1 ? ` ${j + 1}/${n}${j + 1 < n ? ' (밀면 다음)' : ''}` : ''}`, section, text: '',
+        table: { cells, widths: one, cols: [0, 1, 2].map(c => part.map(row => (one[c] ? fit(row[c] ?? '', one[c] - 8) : '')).join('\n')) },
       })
     }
   }
@@ -94,12 +94,11 @@ function buildPages(r: Record): Page[] {
   const gradeRows: string[][] = []
   for (const [name, rows] of groups) {
     if (!rows.length) continue
-    // 한 묶음이 쪽 사이에서 갈리지 않게, 남은 줄에 다 안 들어가면 다음 쪽에서 시작한다.
-    const left = ROWS - (gradeRows.length % ROWS)
-    if (left < ROWS && rows.length + 1 > left && rows.length + 1 <= ROWS) for (let i = 0; i < left; i++) gradeRows.push(['', '', ''])
+    // 묶음 이름만 쪽 맨 아래에 홀로 남지 않게 한다. 그 밖에는 이어서 채운다(미리 수업 바로 아래에 APEX).
+    if (gradeRows.length % ROWS === ROWS - 1) gradeRows.push(['', '', ''])
     gradeRows.push([name, '', ''], ...rows)
   }
-  add(SEC.grades, `성적 ${termLabel(now)}`, counts(curAtt), gradeRows, W_GRADE, '이번 학기 성적이 없습니다.')
+  add(SEC.grades, '성적', counts(curAtt), gradeRows, W_GRADE, '이번 학기 성적이 없습니다.')
 
   const today = ymd(Date.now()), from = ymd(Date.now() - 13 * DAY)
   const two = att.filter(a => a.date >= from && a.date <= today)
@@ -199,9 +198,9 @@ function layout(p: Page): { key: string; boxes: Box[] } {
   const t = p.table
   // 머리 칸이 밀기를 받는다. 글이 칸보다 크면 첫 밀기가 칸 안 스크롤에 먹히므로 여백을 줄여 딱 맞춘다.
   const boxes: Box[] = [{ id: 1, name: 'head', x: 0, y: 0, w: 576, h: 30, border: 0, content: p.label, cap: 1, pad: 1 }]
-  t.cells.forEach((c, i) => boxes.push({ id: 2 + i, name: `cell${i}`, x: i * 144, y: 30, w: 144, h: 64, border: 1, content: `${c[0]}\n${c[1]}`, cap: 0 }))
+  t.cells.forEach((c, i) => boxes.push({ id: 2 + i, name: `cell${i}`, x: i * 144, y: 30, w: 144, h: 60, border: 1, content: `${c[0]}\n${c[1]}`, cap: 0, pad: 2 }))
   let x = 0
-  t.widths.forEach((w, i) => { if (w) boxes.push({ id: 6 + i, name: `col${i}`, x, y: 96, w, h: 192, border: 1, content: t.cols[i], cap: 0 }); x += w })
+  t.widths.forEach((w, i) => { if (w) boxes.push({ id: 6 + i, name: `col${i}`, x, y: 92, w, h: 196, border: 1, content: t.cols[i], cap: 0, pad: 2 }); x += w })
   return { key: `table:${t.widths.join(',')}`, boxes }
 }
 const first = layout(pages[0])

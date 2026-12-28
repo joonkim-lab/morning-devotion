@@ -1,0 +1,25 @@
+{
+  "layout": "layout.json",
+  "config": {},
+  "interval": { "seconds": 300 },
+  "data": {
+    "interval": 300,
+    "endpoint": "https://g2-discord-relay-324861037215.asia-northeast3.run.app/widget",
+    "request": {
+      "method": "GET",
+      "url": "https://g2-discord-relay-324861037215.asia-northeast3.run.app/widget"
+    },
+    "responseMap": { "summary": "$.summary" }
+  },
+  "notify": {
+    "interval": 60,
+    "endpoint": "https://g2-discord-relay-324861037215.asia-northeast3.run.app/notify"
+  },
+  "defaultData": {
+    "config": {},
+    "response": { "summary": "디스코드" }
+  },
+  "bindings": {
+    "summary": { "from": "data.summary" }
+  }
+}

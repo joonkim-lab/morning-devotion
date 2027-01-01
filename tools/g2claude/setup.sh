@@ -1,5 +1,6 @@
 #!/bin/bash
 # bash setup.sh chatgpt  → ChatGPT가 답함
+# bash setup.sh chatgpt browser → 기기 코드 로그인이 안 될 때. 맥북에서 ssh -L 1455:localhost:1455 mini 로 들어와 실행
 # bash setup.sh claude   → 클로드가 답함
 # 이름 없이 실행하면 지난번에 고른 것 그대로
 set -e
@@ -80,9 +81,15 @@ model_catalog_lookup = false
 CF
   if ! "$CODEX" login status >/dev/null 2>&1; then
     echo
-    echo "ChatGPT 로그인이 필요합니다. 아래 주소를 맥북이나 폰 브라우저에서 열고 번호를 넣어 주세요."
-    echo "그 번호는 채팅에 올리지 마세요."
-    "$CODEX" login --device-auth || { echo "멈춤: 로그인하지 못했습니다. ChatGPT 설정 → 보안에서 기기 코드 로그인을 켠 뒤 다시 실행해 주세요."; exit 1; }
+    if [ "${2:-}" = browser ]; then
+      # 맥북에서 ssh -L 1455:localhost:1455 mini 로 들어왔을 때만 됨
+      echo "ChatGPT 로그인이 필요합니다. 아래 https://auth.openai.com 으로 시작하는 주소를 맥북 브라우저에서 열어 로그인해 주세요."
+      "$CODEX" login || { echo "멈춤: 로그인하지 못했습니다. 이 줄과 위의 오류 문구를 클로드에게 알려 주세요(긴 주소는 빼고)."; exit 1; }
+    else
+      echo "ChatGPT 로그인이 필요합니다. 아래 주소를 맥북이나 폰 브라우저에서 열고 번호를 넣어 주세요."
+      echo "그 번호는 채팅에 올리지 마세요."
+      "$CODEX" login --device-auth || { echo "멈춤: 기기 코드 로그인이 안 됩니다. ssh -L 1455:localhost:1455 mini 로 다시 들어와 끝에 chatgpt browser 를 붙여 실행해 주세요."; exit 1; }
+    fi
   fi
 fi
 TS="$(command -v tailscale || true)"

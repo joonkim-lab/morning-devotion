@@ -59,14 +59,16 @@
 - `/notify`와 `/widget`은 열쇠 없이 불리므로 글 내용·이름·채널을 절대 싣지 않는다
 - 봇: 개발자 포털에서 Message Content Intent를 켜고, 권한은 View Channels·Read Message History만. 서버에 넣으려면 그 서버의 「서버 관리」 권한이 필요. 개인 DM은 못 읽음
 
-### 헤이 이븐 × 클로드 (만드는 중 — 2027-01-01, 가짜 클로드 서버로만 확인)
+### 헤이 이븐 × 클로드 (설치 기다림 — 2027-01-01, 가짜 클로드로만 확인)
 - 준킴쌤 요청: 「헤이 이븐」에 일반 질문에 답하는 클로드를 연결. Even 앱의 Custom Agent 기능을 씀(앱을 따로 만들지 않음)
-- 공식 설명서: support.evenrealities.com 「Custom Agent Setup Guide」. 개발자 승인 없이 누구나 됨. 칸은 Agent name·URL·Token. URL은 `/v1/chat/completions`로 끝나야 하고 끝에 빗금 없음, 주소 이름을 쓰면 HTTPS 필수. 저장할 때 `GET /v1/models`도 확인함
-- Even 앱은 지금 한 말만 보냄(앞 대화 없음) → 중계가 10분·6번까지 기억. 설명서는 로컬·Tailscale 주소를 권하므로, 공개 주소로 쓸 때는 Token을 길게
-- 중계: `g2-src/claude/relay/`(Cloud Run 함수로 만들 이름 `g2-claude-relay`, Node 22, 진입점 `relay`, 인스턴스 최대 1개, 인증 없이 호출 허용, 요청 제한 시간 180초 이상). **아직 배포하지 않음**
-- 환경 변수: `ANTHROPIC_API_KEY`, `G2_TOKEN`(16자 이상, Even 앱 Token 칸과 같은 것), 선택 `CLAUDE_MODEL`(기본 `claude-opus-5-6`). **열쇠와 암호 문장은 채팅·저장소에 적지 않는다**
-- 웹 검색 켜 둠(질문마다 최대 2번, 1,000번에 10달러). 답은 300자에서 자름. 비공식 측정으로 한 화면은 영문 400~500자이고 한글 한도는 확인하지 못함
-- 앱이 기다리는 시간은 설명서에 없음. 비공식 측정은 30초와 300초로 서로 다름
+- 준킴쌤 결정(2027-01-01): 구글 클라우드+API 키 대신 **맥미니의 클로드 코드**로 답함. 클라우드용 중계는 지웠고 커밋 a366780에 남아 있음
+- 공식 설명서: support.evenrealities.com 「Custom Agent Setup Guide」. 개발자 승인 없이 누구나 됨. 칸은 Agent name·URL·Token. 저장할 때 `GET /v1/models`도 확인함. Even 앱은 지금 한 말만 보냄(앞 대화 없음)
+- 흐름: 안경 → 아이폰 Even 앱 → Tailscale → 맥미니 `tools/g2claude/server.py`(포트 8646) → `claude -p`(웹 검색만 허락, 파일·명령 못 씀). 10분 안에 이어 물으면 앞 대화를 기억
+- 설치: 맥미니에서 `bash tools/g2claude/setup.sh`. 이름·URL·토큰은 `~/옮김/헤이 이븐 연결.txt`에 적힘. **토큰은 채팅·저장소에 적지 않는다**
+- 자동 실행: launchd `com.joonkim.g2claude`, 기록 `~/.g2claude/server.log`(질문·답은 적지 않음. 대화 자체는 클로드 코드의 보통 대화 기록에 남음)
+- 맥미니가 켜져 있고 아이폰·맥미니 모두 Tailscale에 연결돼 있어야 함. Tailscale이나 이 맥미니에서 온 요청만 받음
+- `claude -p`는 구독 사용 한도에서 나감(support.claude.com 15036540). 모델은 `opus`, 바꾸려면 plist 환경 변수 `G2CLAUDE_MODEL`
+- 답은 300자에서 자름. 비공식 측정으로 한 화면은 영문 400~500자이고 한글 한도는 확인하지 못함. 앱이 기다리는 시간은 설명서에 없고 비공식 측정은 30초와 300초로 서로 다름
 
 ## 3. 남은 일
 
@@ -80,7 +82,7 @@
 3. **설교 프롬프터용 TXT 자동 출력** — `sermon_auto.py`에 붙이기. 규칙은 5번
 4. 개인묵상 자동 넘김 속도 — 써 보고 조정 의견 받기
 5. 디스코드 글 — 봇 만들기·서버에 넣기 → 중계 배포 → `.ehpk` 설치 → 실제 글과 알림 확인
-6. 헤이 이븐 × 클로드 — API 키 만들기 → 중계 배포 → Even 앱에 넣기 → 실제 질문으로 답 길이·속도 확인
+6. 헤이 이븐 × 클로드 — 맥미니 설치 → 아이폰 Tailscale 연결 → Even 앱에 넣기 → 실제 질문으로 답 길이·속도 확인
 
 ## 4. 개발 방법
 

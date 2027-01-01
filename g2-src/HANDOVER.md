@@ -59,12 +59,14 @@
 - `/notify`와 `/widget`은 열쇠 없이 불리므로 글 내용·이름·채널을 절대 싣지 않는다
 - 봇: 개발자 포털에서 Message Content Intent를 켜고, 권한은 View Channels·Read Message History만. 서버에 넣으려면 그 서버의 「서버 관리」 권한이 필요. 개인 DM은 못 읽음
 
-### 헤이 이븐 × 클로드 (설치 기다림 — 2027-01-01, 가짜 클로드로만 확인)
+### 헤이 이븐 × ChatGPT·클로드 (클로드는 맥미니·폰 연결됨, ChatGPT 전환은 준킴쌤 로그인 기다림 — 2027-01-01)
 - 준킴쌤 요청: 「헤이 이븐」에 일반 질문에 답하는 클로드를 연결. Even 앱의 Custom Agent 기능을 씀(앱을 따로 만들지 않음)
 - 준킴쌤 결정(2027-01-01): 구글 클라우드+API 키 대신 **맥미니의 클로드 코드**로 답함. 클라우드용 중계는 지웠고 커밋 a366780에 남아 있음
+- 같은 날 클로드를 써 본 뒤 준킴쌤이 **ChatGPT로 바꿔 달라고** 함. `setup.sh chatgpt`와 `setup.sh claude`로 오감. 주소와 토큰은 그대로라 폰 설정은 안 바꿔도 됨
+- ChatGPT 쪽: `codex exec`(0.180.0 고정, `~/.g2claude/codex-app`), 설정과 로그인은 `~/.g2claude/codex`(준킴쌤의 보통 Codex 설정과 따로). ChatGPT Plus·Pro 계정이 필요하고 그 사용 한도에서 나감. 명령 실행 도구는 끄고 웹 검색만 켬. 실제 ChatGPT로는 아직 확인하지 못함(가짜 서버로 확인)
 - 공식 설명서: support.evenrealities.com 「Custom Agent Setup Guide」. 개발자 승인 없이 누구나 됨. 칸은 Agent name·URL·Token. 저장할 때 `GET /v1/models`도 확인함. Even 앱은 지금 한 말만 보냄(앞 대화 없음)
-- 흐름: 안경 → 아이폰 Even 앱 → Tailscale → 맥미니 `tools/g2claude/server.py`(포트 8646) → `claude -p`(웹 검색만 허락, 파일·명령 못 씀). 10분 안에 이어 물으면 앞 대화를 기억
-- 설치: 맥미니에서 `bash tools/g2claude/setup.sh`. 이름·URL·토큰은 `~/옮김/헤이 이븐 연결.txt`에 적힘. **토큰은 채팅·저장소에 적지 않는다**
+- 흐름: 안경 → 아이폰 Even 앱 → Tailscale → 맥미니 `tools/g2claude/server.py`(포트 8646) → `claude -p` 또는 `codex exec`(웹 검색만 허락, 명령 못 씀). 10분 안에 이어 물으면 앞 대화를 기억
+- 설치: 맥미니에서 `bash tools/g2claude/setup.sh chatgpt`(또는 `claude`). SSH로도 됨. 이름·URL·토큰은 `~/옮김/헤이 이븐 연결.txt`에 적힘. **토큰은 채팅·저장소에 적지 않는다**
 - 자동 실행: launchd `com.joonkim.g2claude`, 기록 `~/.g2claude/server.log`(질문·답은 적지 않음. 대화 자체는 클로드 코드의 보통 대화 기록에 남음)
 - 맥미니가 켜져 있고 아이폰·맥미니 모두 Tailscale에 연결돼 있어야 함. Tailscale이나 이 맥미니에서 온 요청만 받음
 - `claude -p`는 구독 사용 한도에서 나감(support.claude.com 15036540). 모델은 `opus`, 바꾸려면 plist 환경 변수 `G2CLAUDE_MODEL`
@@ -82,7 +84,7 @@
 3. **설교 프롬프터용 TXT 자동 출력** — `sermon_auto.py`에 붙이기. 규칙은 5번
 4. 개인묵상 자동 넘김 속도 — 써 보고 조정 의견 받기
 5. 디스코드 글 — 봇 만들기·서버에 넣기 → 중계 배포 → `.ehpk` 설치 → 실제 글과 알림 확인
-6. 헤이 이븐 × 클로드 — 맥미니 설치 → 아이폰 Tailscale 연결 → Even 앱에 넣기 → 실제 질문으로 답 길이·속도 확인
+6. 헤이 이븐 × ChatGPT — 맥미니에서 `setup.sh chatgpt`와 로그인 → 실제 질문으로 답 길이·속도 확인
 
 ## 4. 개발 방법
 
